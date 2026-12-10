@@ -84,11 +84,13 @@ projectId:     recruit-os-12345
 ## Schritt 3 – GitHub-Token erstellen (wird NICHT als Secret hinterlegt)
 
 Dieser Token erlaubt der App, Daten in Ihr privates Daten-Repo zu schreiben.
-Er wird **nicht** in den Build eingebaut, sondern beim ersten Entsperren in der App eingegeben
-und dort mit Ihrem Passwort verschlüsselt im Browser gespeichert.
+Er wird **nicht** in den Build eingebaut, sondern beim ersten Entsperren in der App eingegeben.
+Die App speichert ihn mit Ihrem Passwort verschlüsselt zentral als `public/vault.json` im App-Repo;
+danach genügt auf jedem Gerät Google-Login + Passwort.
 
 1. Gehen Sie zu https://github.com/settings/personal-access-tokens/new (Fine-grained token)
-2. **Repository access:** *Only select repositories* → nur `recruit-os-data`
+2. **Repository access:** *Only select repositories* → `recruit-os-data` **und** `recruit-os`
+   (das App-Repo wird nur für die verschlüsselte `vault.json` gebraucht)
 3. **Permissions → Repository → Contents:** *Read and write*
 4. **Generate token** → Den Token kopieren und sicher aufbewahren (z. B. im Passwort-Manager)
 
@@ -102,7 +104,8 @@ erstellen (am besten mit Kreditlimit). Auch er wird nur in der App eingegeben.
 Das Passwort verschlüsselt alle Bewerberdaten (AES-256-GCM, Schlüssel per PBKDF2 aus dem Passwort)
 sowie Token und KI-Schlüssel auf jedem Gerät. Es wird nirgends gespeichert und verlässt nie den Browser.
 
-- Mindestens 12 Zeichen, besser eine lange Passphrase
+- Mindestens 16 Zeichen, besser eine lange Passphrase aus mehreren Wörtern
+  (die verschlüsselte `vault.json` ist öffentlich abrufbar – ein langes Passwort schützt vor Durchprobieren)
 - **Notieren Sie es sicher** – ohne dieses Passwort sind die Daten nicht mehr lesbar!
 - Festgelegt wird es beim ersten Entsperren in der App (nach dem Google-Login)
 

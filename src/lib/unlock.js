@@ -1,47 +1,68 @@
 // src/lib/unlock.js
 // Passphrase unlock, first-time setup and one-time migration from the old build-time secret.
+//
+// Keys (GitHub token, OpenRouter key) live centrally in the passphrase-encrypted
+// public/vault.json (see vault.js), so any device needs only Google login + passphrase.
 
 import { deriveDataKey, deriveLegacyKey, encryptWith, decryptWith } from './crypto.js'
 import { checkAccess, ghGet, ghPut, ghList } from './github-api.js'
 import { COLLECTIONS, checkMeta, writeMeta } from './github-storage.js'
-import { setSession, lock, readVault, writeVault } from './session.js'
+import { setSession, lock, readVault, clearVault } from './session.js'
+import { openVault, sealVault, publishVault } from './vault.js'
 
-export const MIN_PASSPHRASE = 12
+export const MIN_PASSPHRASE = 16
 
 function fail(code) { const e = new Error(code); e.code = code; return e }
 
-/**
- * Result: 'ok' (unlocked, data readable) or 'setup' (credentials valid, but the data repo
- * has no passphrase check file yet → first-time setup or migration needed).
- * Throws an Error with code WRONG_PASSPHRASE, or a GitHub error.
- */
-async function finish(passphraseKey, creds, { saveVault }) {
-  setSession({ ...creds, dataKey: passphraseKey })
+/** Unlock the session and check the passphrase against data/meta.enc → 'ok' | 'setup'. */
+async function finish(dataKey, creds) {
+  setSession({ token: creds.token, openrouterKey: creds.openrouterKey || '', dataKey })
   let state
-  try { state = await checkMeta(passphraseKey) }
+  try { state = await checkMeta(dataKey) }
   catch (e) { lock(); throw e }
   if (state === 'wrong') { lock(); throw fail('WRONG_PASSPHRASE') }
-  if (state === 'ok' && saveVault) writeVault(await encryptWith(passphraseKey, creds))
   return state === 'ok' ? 'ok' : 'setup'
 }
 
-/** Unlock with the credentials stored (encrypted) on this device. */
-export async function unlockFromVault(passphrase) {
-  const vault = readVault()
-  if (!vault) throw fail('NO_VAULT')
-  const key = await deriveDataKey(passphrase)
-  let creds
-  try { creds = await decryptWith(key, vault.blob) }
-  catch { throw fail('WRONG_PASSPHRASE') }
-  return finish(key, creds, { saveVault: false })
+async function publish(passphrase, creds) {
+  await publishVault(creds.token, await sealVault(passphrase, creds))
+  clearVault()                                   // drop any old per-device copy
 }
 
-/** Unlock on a new device (or after "change access data"): passphrase + token + AI key. */
-export async function unlockWithCredentials(passphrase, token, openrouterKey) {
-  token = token.trim(); openrouterKey = openrouterKey.trim()
-  await checkAccess(token)
-  const key = await deriveDataKey(passphrase)
-  return finish(key, { token, openrouterKey }, { saveVault: true })
+/** Normal unlock: passphrase opens the central vault. */
+export async function unlockWithVault(vault, passphrase) {
+  let creds
+  try { creds = await openVault(vault, passphrase) }
+  catch { throw fail('WRONG_PASSPHRASE') }
+  return finish(await deriveDataKey(passphrase), creds)
+}
+
+/** Devices set up with the previous version: keys stored only in this browser → move them to the central vault. */
+export async function unlockFromLocalVault(passphrase) {
+  const local = readVault()
+  if (!local) throw fail('NO_VAULT')
+  const dataKey = await deriveDataKey(passphrase)
+  let creds
+  try { creds = await decryptWith(dataKey, local.blob) }
+  catch { throw fail('WRONG_PASSPHRASE') }
+  const state = await finish(dataKey, creds)
+  if (state === 'ok') await publish(passphrase, creds)
+  return state
+}
+
+/**
+ * First setup, or replacing the keys. With an existing vault the passphrase must open it,
+ * so the keys can only be replaced by someone who knows it.
+ */
+export async function unlockWithCredentials(passphrase, token, openrouterKey, existingVault = null) {
+  if (existingVault) {
+    try { await openVault(existingVault, passphrase) } catch { throw fail('WRONG_PASSPHRASE') }
+  }
+  const creds = { token: token.trim(), openrouterKey: openrouterKey.trim() }
+  await checkAccess(creds.token)
+  const state = await finish(await deriveDataKey(passphrase), creds)
+  if (state === 'ok') await publish(passphrase, creds)
+  return state
 }
 
 /** Whether the data repo still holds data from before the passphrase (v1). */
@@ -71,8 +92,8 @@ export async function migrateLegacy(legacySecret, dataKey, onProgress = () => {}
   onProgress(files.length, files.length, '')
 }
 
-/** Finish setup: write the passphrase check file and remember the credentials on this device. */
-export async function completeSetup(session) {
+/** Finish setup: write the passphrase check file and publish the central key vault. */
+export async function completeSetup(session, passphrase) {
   await writeMeta(session.dataKey)
-  writeVault(await encryptWith(session.dataKey, { token: session.token, openrouterKey: session.openrouterKey }))
+  await publish(passphrase, session)
 }

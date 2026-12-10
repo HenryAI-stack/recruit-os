@@ -1,10 +1,11 @@
 // src/views/UnlockPage.jsx
-// Shown after Google sign-in: the passphrase unlocks the GitHub token, the AI key and the data.
-import { useState } from 'react'
+// Shown after Google sign-in: the passphrase opens the central key vault and the data.
+import { useState, useEffect } from 'react'
 import { useT } from '../lib/i18n.jsx'
 import Icon     from '../components/Icon.jsx'
 import { readVault, getSession, lock } from '../lib/session.js'
-import { unlockFromVault, unlockWithCredentials, hasLegacyData, migrateLegacy, completeSetup, MIN_PASSPHRASE } from '../lib/unlock.js'
+import { fetchVault } from '../lib/vault.js'
+import { unlockWithVault, unlockFromLocalVault, unlockWithCredentials, hasLegacyData, migrateLegacy, completeSetup, MIN_PASSPHRASE } from '../lib/unlock.js'
 
 // Only present until the one-time migration is done (see deploy.yml)
 const BUILT_LEGACY = import.meta.env.VITE_LEGACY_ENCRYPTION_SECRET || ''
@@ -16,7 +17,10 @@ const link  = { border:'none', background:'none', color:'#888', fontSize:12, cur
 export default function UnlockPage({ onUnlocked, onLogout }) {
   const { t } = useT()
   const tu = t.unlock
-  const [mode,     setMode]     = useState(() => readVault() ? 'vault' : 'creds')   // vault | creds | setup
+  // loading | vault (central vault exists) | local (keys only in this browser, old version)
+  // | creds (nothing set up yet) | rotate (replace keys) | setup (set passphrase / migrate)
+  const [mode,     setMode]     = useState('loading')
+  const [vault,    setVault]    = useState(null)
   const [pass,     setPass]     = useState('')
   const [token,    setToken]    = useState('')
   const [orKey,    setOrKey]    = useState('')
@@ -27,10 +31,19 @@ export default function UnlockPage({ onUnlocked, onLogout }) {
   const [progress, setProgress] = useState(null)
   const [error,    setError]    = useState(null)
 
+  const startMode = v => v ? 'vault' : readVault() ? 'local' : 'creds'
+
+  useEffect(() => {
+    fetchVault()
+      .then(v => { setVault(v); setMode(startMode(v)) })
+      .catch(e => { console.error('[unlock]', e); setError(e.message); setMode(startMode(null)) })
+  }, [])
+
   function showError(e) {
     console.error('[unlock]', e)
     setError(e.code === 'WRONG_PASSPHRASE'    ? tu.wrongPass
            : e.code === 'WRONG_LEGACY_SECRET' ? tu.wrongLegacy
+           : e.code === 'VAULT_WRITE'         ? tu.vaultWrite(e.repo, e.status)
            : e.message)
   }
 
@@ -38,7 +51,9 @@ export default function UnlockPage({ onUnlocked, onLogout }) {
     e.preventDefault()
     setBusy(true); setError(null)
     try {
-      const res = mode === 'vault' ? await unlockFromVault(pass) : await unlockWithCredentials(pass, token, orKey)
+      const res = mode === 'vault' ? await unlockWithVault(vault, pass)
+                : mode === 'local' ? await unlockFromLocalVault(pass)
+                : await unlockWithCredentials(pass, token, orKey, mode === 'rotate' ? vault : null)
       if (res === 'ok') return onUnlocked()
       setMigrate(await hasLegacyData())
       setMode('setup')
@@ -55,33 +70,34 @@ export default function UnlockPage({ onUnlocked, onLogout }) {
     try {
       const s = getSession()
       if (migrate) await migrateLegacy(legacy, s.dataKey, (i, n) => setProgress(tu.progress(i, n)))
-      await completeSetup(s)
+      await completeSetup(s, pass)
       onUnlocked()
     } catch (err) { showError(err) }
     finally { setBusy(false); setProgress(null) }
   }
 
-  function backToStart() {
-    lock(); setConfirm(''); setError(null)
-    setMode(readVault() ? 'vault' : 'creds')
-  }
+  function go(m) { lock(); setConfirm(''); setError(null); setMode(m) }
 
-  const setup = mode === 'setup'
+  if (mode === 'loading') return <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', fontSize:14, color:'#888' }}>{tu.loading}</div>
+
+  const setup    = mode === 'setup'
+  const askCreds = mode === 'creds' || mode === 'rotate'
+  const intro    = setup ? (migrate ? tu.setupMigrate : tu.setupFresh)
+                 : mode === 'vault' ? tu.intro : mode === 'local' ? tu.introLocal
+                 : mode === 'rotate' ? tu.introRotate : tu.introNew
   return (
     <div style={{ display:'flex', alignItems:'center', justifyContent:'center', minHeight:'100vh', background:'#F7F7F5' }}>
       <form onSubmit={setup ? submitSetup : submitUnlock} style={{ background:'#fff', borderRadius:16, padding:'36px 32px', width:400, boxShadow:'0 1px 4px rgba(0,0,0,.08)', border:'1px solid #EBEBEA' }}>
         <div style={{ width:44, height:44, background:'linear-gradient(135deg,#1A1A1A,#444)', borderRadius:12, display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 16px' }}>
           <Icon name="lock" size={20} color="#fff" />
         </div>
-        <h1 style={{ fontSize:20, fontWeight:700, marginBottom:8, textAlign:'center' }}>{setup ? tu.setupTitle : tu.title}</h1>
-        <p style={{ fontSize:12, color:'#888', lineHeight:1.6, marginBottom:20, textAlign:'center' }}>
-          {setup ? (migrate ? tu.setupMigrate : tu.setupFresh) : mode === 'creds' ? tu.introNew : tu.intro}
-        </p>
+        <h1 style={{ fontSize:20, fontWeight:700, marginBottom:8, textAlign:'center' }}>{setup ? tu.setupTitle : mode === 'rotate' ? tu.changeCreds : tu.title}</h1>
+        <p style={{ fontSize:12, color:'#888', lineHeight:1.6, marginBottom:20, textAlign:'center' }}>{intro}</p>
 
         {!setup && <>
           <label style={label}>{tu.passphrase}</label>
           <input style={input} type="password" autoComplete="current-password" autoFocus value={pass} onChange={e => setPass(e.target.value)} required />
-          {mode === 'creds' && <>
+          {askCreds && <>
             <label style={label}>{tu.token}</label>
             <input style={input} type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} required />
             <label style={label}>{tu.openrouter}</label>
@@ -103,18 +119,15 @@ export default function UnlockPage({ onUnlocked, onLogout }) {
         {error && <div style={{ marginBottom:12, padding:'9px 12px', background:'#FEF2F2', border:'1px solid #FECACA', borderRadius:8, fontSize:12, color:'#991B1B', lineHeight:1.5 }}>{error}</div>}
         {progress && <div style={{ marginBottom:12, fontSize:12, color:'#666' }}>{progress}</div>}
 
-        <button type="submit" disabled={busy} className="btn" style={{ width:'100%', padding:'10px 16px', borderRadius:10, border:'none', background:'#1A1A1A', color:'#fff', fontSize:14, fontFamily:'inherit', cursor: busy ? 'wait' : 'pointer', opacity: busy ? .7 : 1 }}>
-          {busy ? (progress || tu.working) : setup ? tu.start : tu.submit}
+        <button type="submit" disabled={busy} style={{ width:'100%', padding:'10px 16px', borderRadius:10, border:'none', background:'#1A1A1A', color:'#fff', fontSize:14, fontFamily:'inherit', cursor: busy ? 'wait' : 'pointer', opacity: busy ? .7 : 1 }}>
+          {busy ? (progress || tu.working) : setup ? tu.start : mode === 'rotate' ? tu.save : tu.submit}
         </button>
 
         <div style={{ display:'flex', justifyContent:'space-between', marginTop:16 }}>
-          {setup
-            ? <button type="button" style={link} onClick={backToStart} disabled={busy}>{tu.back}</button>
-            : mode === 'vault'
-              ? <button type="button" style={link} onClick={() => { setMode('creds'); setError(null) }}>{tu.changeCreds}</button>
-              : readVault()
-                ? <button type="button" style={link} onClick={() => { setMode('vault'); setError(null) }}>{tu.useVault}</button>
-                : <span />}
+          {setup             ? <button type="button" style={link} disabled={busy} onClick={() => go(startMode(vault))}>{tu.back}</button>
+           : mode === 'vault' ? <button type="button" style={link} disabled={busy} onClick={() => go('rotate')}>{tu.changeCreds}</button>
+           : mode === 'rotate'? <button type="button" style={link} disabled={busy} onClick={() => go('vault')}>{tu.back}</button>
+           : <span />}
           <button type="button" style={link} onClick={onLogout} disabled={busy}>{tu.logout}</button>
         </div>
       </form>
