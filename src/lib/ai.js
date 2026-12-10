@@ -300,3 +300,63 @@ Rules: leave unknown fields as "". phone = landline or the only phone number, mo
   }
   throw lastError
 }
+
+// ── Interview feedback → rating suggestion ────────────────────────────────────
+
+/** First JSON object in a reply with a 1–5 rating → { rating, reason } (or null). */
+export function parseRatingReply(raw) {
+  const text = stripThinking(raw)
+  if (!text) return null
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  for (const src of [fence?.[1], text].filter(Boolean)) {
+    for (const block of [src.trim(), ...jsonObjectCandidates(src)]) {
+      let obj
+      try { obj = JSON.parse(block) } catch { continue }
+      if (!obj || typeof obj !== 'object') continue
+      const byId = {}
+      for (const [k, v] of Object.entries(obj)) byId[keyId(k)] = v
+      const rating = Math.round(Number(byId.rating ?? byId.score ?? byId.bewertung ?? byId.stars))
+      if (rating >= 1 && rating <= 5) {
+        return { rating, reason: toText(byId.reason ?? byId.begruendung ?? byId.begrndung ?? byId.justification ?? byId.explanation) }
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Suggest a 1–5 rating from an interview's "Feedback & Notes".
+ * Returns { rating, reason } or throws an Error with a readable message.
+ * The caller shows it as a proposal; nothing is applied automatically.
+ */
+export async function suggestInterviewRating({ feedback, interviewType, jobTitle }, lang) {
+  const text = String(feedback || '').trim()
+  if (text.length < 15) return null
+  const system = lang === 'de'
+    ? `Du bist ein erfahrener HR-Interviewer. Bewerte den Kandidaten ausschließlich anhand des Gesprächsfeedbacks auf einer Skala von 1 bis 5 (1 = klar ungeeignet, 2 = eher schwach, 3 = solide/gemischt, 4 = stark, 5 = herausragend). Erfinde nichts, was nicht im Feedback steht; bei wenig Information eher zur Mitte tendieren.
+Antworte AUSSCHLIESSLICH mit einem JSON-Objekt (kein Markdown): {"rating":3,"reason":"Begründung in 1-2 Sätzen auf Deutsch"}`
+    : `You are an experienced HR interviewer. Rate the candidate solely from the interview feedback on a 1 to 5 scale (1 = clearly unsuitable, 2 = rather weak, 3 = solid/mixed, 4 = strong, 5 = outstanding). Don't invent anything that isn't in the feedback; with little information, lean towards the middle.
+Reply ONLY with a JSON object (no markdown): {"rating":3,"reason":"1-2 sentence justification in English"}`
+  const ctx = [
+    jobTitle      ? `Position: ${jobTitle}` : '',
+    interviewType ? `Interview: ${interviewType}` : '',
+    `Feedback:\n${text.slice(0, 6000)}`,
+  ].filter(Boolean).join('\n')
+  const messages = [{ role: 'system', content: system }, { role: 'user', content: ctx }]
+
+  let lastError = null
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const data   = await request({ messages })
+      const result = parseRatingReply(messageText(data))
+      if (result) return result
+      console.warn(`[ai.js] suggestInterviewRating attempt ${attempt}: no rating found. Raw response:`, messageText(data))
+      lastError = new Error(lang === 'de' ? 'KI-Antwort enthielt keine Bewertung' : 'AI response contained no rating')
+    } catch (e) {
+      lastError = e
+      if ([401, 402, 403].includes(e.status)) throw e
+      await sleep(1500 * attempt)
+    }
+  }
+  throw lastError
+}

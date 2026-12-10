@@ -3,7 +3,7 @@ import { useState, useMemo, useRef } from 'react'
 import Badge    from '../components/Badge.jsx'
 import Icon     from '../components/Icon.jsx'
 import { useT } from '../lib/i18n.jsx'
-import { improveText } from '../lib/ai.js'
+import { improveText, suggestInterviewRating } from '../lib/ai.js'
 
 const AV_COLORS = [['#EBF4FF','#1A56DB'],['#ECFDF5','#065F46'],['#FEF3C7','#92400E'],['#F0EEFF','#4C1D95'],['#FEF2F2','#991B1B']]
 
@@ -71,10 +71,15 @@ export default function InterviewsView({ jobs, candidates, interviews, persistIn
   const [feedbackAiApplied,  setFeedbackAiApplied]  = useState(false)
   const [feedbackError,      setFeedbackError]      = useState(null)
   const feedbackRef = useRef('')   // always holds latest feedback value — avoids stale closure
+  const [ratingSuggesting,   setRatingSuggesting]   = useState(false)
+  const [ratingSuggestion,   setRatingSuggestion]   = useState(null)   // { rating, reason } — shown, never applied silently
+  const [ratingAiApplied,    setRatingAiApplied]    = useState(false)
+  const [ratingError,        setRatingError]        = useState(null)
 
   const F = (k,v) => {
     setEditForm(f=>({...f,[k]:v}))
-    if (k==='feedback') { feedbackRef.current = v; setFeedbackAiApplied(false); setFeedbackError(null) }
+    if (k==='feedback') { feedbackRef.current = v; setFeedbackAiApplied(false); setFeedbackError(null); setRatingError(null) }
+    if (k==='rating')   setRatingAiApplied(false)
   }
 
   async function triggerFeedbackImprove() {
@@ -92,6 +97,25 @@ export default function InterviewsView({ jobs, candidates, interviews, persistIn
       console.error('OpenRouter error:', e)
       setFeedbackError(lang==='de' ? `KI-Fehler: ${e.message}` : `AI error: ${e.message}`)
     } finally { setFeedbackImproving(false) }
+  }
+
+  async function triggerRatingSuggest(iv) {
+    const text = feedbackRef.current
+    if (!text || text.trim().length < 15 || ratingSuggesting) return
+    const job = jobs.find(x=>x.id===iv.jobId)
+    setRatingSuggesting(true); setRatingError(null); setRatingSuggestion(null)
+    try {
+      const s = await suggestInterviewRating({ feedback: text, interviewType: TYPE_DISPLAY[editForm.type]||editForm.type, jobTitle: job?.title }, lang)
+      if (s) setRatingSuggestion(s)
+    } catch(e) {
+      console.error('AI rating error:', e)
+      setRatingError(`${ti.aiError}: ${e.message}`)
+    } finally { setRatingSuggesting(false) }
+  }
+  function acceptRatingSuggestion() {
+    if (!ratingSuggestion) return
+    setEditForm(f=>({...f, rating: ratingSuggestion.rating}))
+    setRatingSuggestion(null); setRatingAiApplied(true)
   }
 
   // ── Derived filter options ───────────────────────────────────────────────
@@ -133,6 +157,7 @@ export default function InterviewsView({ jobs, candidates, interviews, persistIn
     setEditForm({ type:iv.type, scheduledAt:iv.scheduledAt||'', interviewer:iv.interviewer||'', ivStatus:getIvStatus(iv), done:iv.done, feedback:iv.feedback||'', rating:iv.rating||0 })
     feedbackRef.current = iv.feedback || ''
     setFeedbackAiApplied(false); setFeedbackError(null)
+    setRatingSuggestion(null); setRatingAiApplied(false); setRatingError(null); setRatingSuggesting(false)
     setEditingId(iv.id)
   }
   async function handleSave() {
@@ -247,7 +272,56 @@ export default function InterviewsView({ jobs, candidates, interviews, persistIn
               />
               {feedbackError && <p style={{ fontSize:11, color:'#EF4444', marginTop:4 }}>{feedbackError}</p>}
             </div>
-            <Field label={ti.rating} value={String(editForm.rating)} onChange={v=>F('rating',Number(v))} select={ratingOpts} />
+            {/* Rating with AI suggestion (from Feedback & Notes) */}
+            <div className="field">
+              <label style={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:6 }}>
+                <span>{ti.rating}</span>
+                <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+                  {ratingSuggesting && (
+                    <span style={{ display:'flex', alignItems:'center', gap:4, fontSize:10, color:'#7C3AED', fontWeight:600, textTransform:'uppercase', letterSpacing:'.05em' }}>
+                      <span style={{ width:7, height:7, borderRadius:'50%', background:'#7C3AED', display:'inline-block', animation:'pulse 1s ease-in-out infinite' }} />
+                      {ti.aiRating}
+                    </span>
+                  )}
+                  {ratingAiApplied && !ratingSuggesting && (
+                    <span style={{ fontSize:10, color:'#10B981', fontWeight:600 }}>{ti.aiAccepted}</span>
+                  )}
+                  {(() => {
+                    const tooShort = !editForm.feedback || editForm.feedback.trim().length < 15
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => triggerRatingSuggest(iv)}
+                        disabled={ratingSuggesting || feedbackImproving || tooShort}
+                        title={tooShort ? ti.aiRateHint : undefined}
+                        style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'2px 8px', borderRadius:6, fontSize:10, fontWeight:600, cursor: tooShort ? 'not-allowed' : 'pointer', border:'1px solid #C4B5FD', background:'#F0EEFF', color:'#5B21B6', fontFamily:'inherit', opacity: tooShort ? 0.4 : 1 }}>
+                        ✦ {ti.aiRate}
+                      </button>
+                    )
+                  })()}
+                </div>
+              </label>
+              <select value={String(editForm.rating)} onChange={e=>F('rating',Number(e.target.value))}>
+                {ratingOpts.map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
+              </select>
+              {ratingSuggestion && (
+                <div style={{ marginTop:8, padding:'10px 12px', border:'1px solid #C4B5FD', background:'#F7F5FF', borderRadius:8 }}>
+                  <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, flexWrap:'wrap' }}>
+                    <span style={{ fontSize:12, fontWeight:600, color:'#5B21B6' }}>
+                      ✦ {ti.aiSuggestion}:{' '}
+                      <span style={{ color:'#F59E0B' }}>{'★'.repeat(ratingSuggestion.rating)}{'☆'.repeat(5-ratingSuggestion.rating)}</span>
+                      <span style={{ color:'#888', fontWeight:400 }}> {ratingSuggestion.rating}/5</span>
+                    </span>
+                    <div style={{ display:'flex', gap:6 }}>
+                      <button type="button" className="btn btn-sm" onClick={()=>setRatingSuggestion(null)}>{ti.aiDismiss}</button>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={acceptRatingSuggestion}>{ti.aiAccept}</button>
+                    </div>
+                  </div>
+                  {ratingSuggestion.reason && <p style={{ fontSize:12, color:'#555', lineHeight:1.55, marginTop:6 }}>{ratingSuggestion.reason}</p>}
+                </div>
+              )}
+              {ratingError && <p style={{ fontSize:11, color:'#EF4444', marginTop:4 }}>{ratingError}</p>}
+            </div>
 
             {/* Mandatory rating warning */}
             {(editForm.ivStatus||'planned') === 'done' && (editForm.rating||0) === 0 && (
