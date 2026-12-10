@@ -2,71 +2,13 @@
 // Resume storage (encrypted in GitHub) + text extraction (PDF / DOCX).
 
 import { encrypt, decrypt } from './crypto.js'
+import { ghMeta, ghGet as ghGetData, ghPut as ghPutData, ghDelete as ghDeleteData } from './github-api.js'
 
-const OWNER   = import.meta.env.VITE_GITHUB_OWNER
-const REPO    = import.meta.env.VITE_GITHUB_REPO
-const TOKEN   = import.meta.env.VITE_GITHUB_TOKEN
-const BASE    = `https://api.github.com/repos/${OWNER}/${REPO}/contents/data/resumes`
-const HEADERS = {
-  Authorization: `token ${TOKEN}`,
-  'Content-Type': 'application/json',
-  Accept: 'application/vnd.github.v3+json',
-}
-
-// ── GitHub helpers ────────────────────────────────────────────────────────────
-// Name the service in network errors — the browser only says "Failed to fetch"
-async function ghFetch(url, opts) {
-  try { return await fetch(url, opts) }
-  catch (e) { console.error('[resume.js] GitHub request failed:', url, e); throw new Error(`GitHub: ${e?.message || 'network error'}`) }
-}
-
-// cache:'no-store' — the GitHub API is browser-cached for 60 s, which otherwise
-// returns the previous CV (and a stale sha → 409) right after an upload/replace.
-
-/** File metadata (sha + inline content for files ≤ 1 MB). */
-async function ghMeta(path) {
-  const res = await ghFetch(`${BASE}/${path}`, {
-    headers: { ...HEADERS, Accept: 'application/vnd.github.object+json' },
-    cache: 'no-store',
-  })
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`GitHub ${res.status}`)
-  return res.json()
-}
-
-async function ghGet(path) {
-  const meta = await ghMeta(path)
-  if (!meta) return { content: null, sha: null }
-  if (meta.encoding === 'base64' && meta.content) {
-    return { content: atob(meta.content.replace(/\n/g, '')), sha: meta.sha }
-  }
-  // Files > 1 MB (CVs over ~550 KB once encrypted) come back without content
-  // from the JSON API — download them via the raw media type instead.
-  const res = await ghFetch(`${BASE}/${path}`, {
-    headers: { ...HEADERS, Accept: 'application/vnd.github.raw+json' },
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error(`GitHub ${res.status}`)
-  return { content: (await res.text()).trim(), sha: meta.sha }
-}
-
-async function ghPut(path, content, sha) {
-  const res = await ghFetch(`${BASE}/${path}`, {
-    method: 'PUT',
-    headers: HEADERS,
-    body: JSON.stringify({ message: `resume ${path}`, content: btoa(content), ...(sha ? { sha } : {}) }),
-  })
-  if (!res.ok) throw new Error(`GitHub write ${res.status}`)
-}
-
-async function ghDelete(path, sha) {
-  const res = await ghFetch(`${BASE}/${path}`, {
-    method: 'DELETE',
-    headers: HEADERS,
-    body: JSON.stringify({ message: `delete resume ${path}`, sha }),
-  })
-  if (!res.ok && res.status !== 404) throw new Error(`GitHub delete ${res.status}`)
-}
+// Resumes live in data/resumes/<candidateId>.enc in the private data repo
+const ghGet    = path               => ghGetData(`resumes/${path}`)
+const ghPut    = (path, content, sha) => ghPutData(`resumes/${path}`, content, sha, `resume ${path}`)
+const ghDelete = (path, sha)        => ghDeleteData(`resumes/${path}`, sha, `delete resume ${path}`)
+const ghMetaR  = path               => ghMeta(`resumes/${path}`)
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
@@ -82,7 +24,7 @@ export async function saveResume(candidateId, fileBuffer, filename) {
   }
   const b64     = btoa(binary)
   const payload = await encrypt({ filename, data: b64 })
-  const meta    = await ghMeta(`${candidateId}.enc`)   // only the sha is needed here
+  const meta    = await ghMetaR(`${candidateId}.enc`)   // only the sha is needed here
   await ghPut(`${candidateId}.enc`, payload, meta?.sha)
 }
 
@@ -97,7 +39,7 @@ export async function loadResume(candidateId) {
 
 /** Delete resume from GitHub. */
 export async function deleteResume(candidateId) {
-  const meta = await ghMeta(`${candidateId}.enc`)
+  const meta = await ghMetaR(`${candidateId}.enc`)
   if (meta?.sha) await ghDelete(`${candidateId}.enc`, meta.sha)
 }
 

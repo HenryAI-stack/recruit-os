@@ -81,33 +81,37 @@ projectId:     recruit-os-12345
 
 ---
 
-## Schritt 3 – GitHub Personal Access Token erstellen
+## Schritt 3 – GitHub-Token erstellen (wird NICHT als Secret hinterlegt)
 
-Dieser Token erlaubt der App, Daten in Ihr privates Repo zu schreiben.
+Dieser Token erlaubt der App, Daten in Ihr privates Daten-Repo zu schreiben.
+Er wird **nicht** in den Build eingebaut, sondern beim ersten Entsperren in der App eingegeben
+und dort mit Ihrem Passwort verschlüsselt im Browser gespeichert.
 
-1. Gehen Sie zu https://github.com/settings/tokens/new
-2. **Note:** `RecruitOS Data Access`
-3. **Expiration:** 90 days (oder „No expiration" nach Wunsch)
-4. **Scopes:** nur **`repo`** ankreuzen (voller Zugriff auf private Repos)
-5. **Generate token** → Den Token **sofort kopieren** (wird nur einmal angezeigt!)
+1. Gehen Sie zu https://github.com/settings/personal-access-tokens/new (Fine-grained token)
+2. **Repository access:** *Only select repositories* → nur `recruit-os-data`
+3. **Permissions → Repository → Contents:** *Read and write*
+4. **Generate token** → Den Token kopieren und sicher aufbewahren (z. B. im Passwort-Manager)
+
+Optional für die KI-Funktionen: einen OpenRouter-API-Schlüssel unter https://openrouter.ai/settings/keys
+erstellen (am besten mit Kreditlimit). Auch er wird nur in der App eingegeben.
 
 ---
 
-## Schritt 4 – Encryption Secret festlegen
+## Schritt 4 – Passwort festlegen
 
-Das ist das Master-Passwort für die AES-256-Verschlüsselung aller Bewerberdaten.
+Das Passwort verschlüsselt alle Bewerberdaten (AES-256-GCM, Schlüssel per PBKDF2 aus dem Passwort)
+sowie Token und KI-Schlüssel auf jedem Gerät. Es wird nirgends gespeichert und verlässt nie den Browser.
 
-- Erstellen Sie ein sicheres, langes Passwort, z. B. mit https://1password.com/password-generator/
-- Mindestens 32 Zeichen empfohlen
-- **Notieren Sie es sicher** – ohne dieses Secret sind die Daten nicht mehr lesbar!
-
-Beispiel: `mX7#kP9$qR2@wN5!vB8^jL3&hD6*cA1`
+- Mindestens 12 Zeichen, besser eine lange Passphrase
+- **Notieren Sie es sicher** – ohne dieses Passwort sind die Daten nicht mehr lesbar!
+- Festgelegt wird es beim ersten Entsperren in der App (nach dem Google-Login)
 
 ---
 
 ## Schritt 5 – GitHub Secrets konfigurieren
 
-Secrets werden bei jedem Build als Umgebungsvariablen eingebunden.
+Secrets werden bei jedem Build als Umgebungsvariablen eingebunden. Die Website ist öffentlich,
+deshalb stehen hier **nur nicht-geheime Werte** – Token, KI-Schlüssel und Passwort gehören nicht hierher.
 
 1. Gehen Sie zu Ihrem **App-Repository** → **Settings** → **Secrets and variables** → **Actions**
 2. Für jeden der folgenden Einträge: **„New repository secret"** klicken
@@ -119,8 +123,7 @@ Secrets werden bei jedem Build als Umgebungsvariablen eingebunden.
 | `VITE_FIREBASE_PROJECT_ID` | `recruit-os-12345`                      | Firebase-Konsole    |
 | `VITE_GITHUB_OWNER`       | `ihr-github-username`                    | Ihr GitHub-Profil   |
 | `VITE_GITHUB_REPO`        | `recruit-os-data`                        | Name des Daten-Repos|
-| `VITE_GITHUB_TOKEN`       | `ghp_xxxxxxxxxxxx`                       | Schritt 3           |
-| `VITE_ENCRYPTION_SECRET`  | `mX7#kP9$qR2@wN5!...`                   | Schritt 4           |
+| `VITE_ALLOWED_EMAIL`      | `ihre.adresse@gmail.com`                 | Ihr Google-Konto    |
 
 ---
 

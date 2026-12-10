@@ -1,5 +1,6 @@
 // src/lib/ai.js
-const KEY   = import.meta.env.VITE_OPENROUTER_API_KEY
+import { getOpenRouterKey } from './session.js'
+
 const MODEL = 'openrouter/free'   // picks a random free model per request
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -9,8 +10,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const TIMEOUT_MS = 90000   // free models can hang; give up and let the caller retry
 
 async function request(body) {
+  const KEY = getOpenRouterKey()
   if (!KEY) {
-    const err = new Error('OpenRouter: kein API-Schlüssel im Build / no API key in build (VITE_OPENROUTER_API_KEY)')
+    const err = new Error('OpenRouter: kein API-Schlüssel hinterlegt / no API key set (Zugangsdaten ändern / change access data)')
     err.status = 401
     throw err
   }
@@ -44,9 +46,9 @@ async function request(body) {
     let detail = ''
     try { detail = JSON.parse(errBody)?.error?.message || '' } catch {}
     console.error('[ai.js] OpenRouter error response:', res.status, errBody)
-    // 401 "User not found" = the key was deleted/revoked (OpenRouter disables keys found in public code)
+    // 401 "User not found" = the key was deleted/revoked (e.g. after it leaked)
     const hint = res.status === 401
-      ? ' – API-Schlüssel ungültig oder widerrufen / API key invalid or revoked: neuen Schlüssel als GitHub-Secret VITE_OPENROUTER_API_KEY hinterlegen und neu deployen'
+      ? ' – API-Schlüssel ungültig oder widerrufen / API key invalid or revoked: neuen Schlüssel beim Entsperren unter „Zugangsdaten ändern“ eintragen / enter a new key via “Change access data” when unlocking'
       : ''
     const err = new Error(`OpenRouter ${res.status}${detail ? `: ${detail}` : ''}${hint}`)
     err.status = res.status

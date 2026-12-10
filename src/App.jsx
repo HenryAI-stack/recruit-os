@@ -2,8 +2,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { onAuth, loginWithGoogle, logout } from './lib/auth.js'
 import { loadCollection, saveCollection } from './lib/github-storage.js'
+import { lock }           from './lib/session.js'
+import { useT }           from './lib/i18n.jsx'
 
 import LoginPage      from './views/LoginPage.jsx'
+import UnlockPage     from './views/UnlockPage.jsx'
 import Dashboard      from './views/Dashboard.jsx'
 import JobsView       from './views/JobsView.jsx'
 import CandidatesView from './views/CandidatesView.jsx'
@@ -13,6 +16,7 @@ import NotesView      from './views/NotesView.jsx'
 import Sidebar        from './components/Sidebar.jsx'
 
 export default function App() {
+  const { t } = useT()
   const [user,        setUser]        = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError,   setAuthError]   = useState(null)
@@ -29,6 +33,14 @@ export default function App() {
     setView('candidates')
   }
   const [loading,     setLoading]     = useState(false)
+  const [unlocked,    setUnlocked]    = useState(false)
+  const [loadError,   setLoadError]   = useState(null)
+  const [loadTick,    setLoadTick]    = useState(0)
+
+  async function handleLogout() {
+    lock(); setUnlocked(false)
+    await logout()
+  }
 
   const [jobs,       setJobs]       = useState([])
   const [candidates, setCandidates] = useState([])
@@ -49,13 +61,17 @@ export default function App() {
 
   // ── Auth ──────────────────────────────────────────────────────────────────
   useEffect(() => {
-    return onAuth(u => { setUser(u); setAuthLoading(false) })
+    return onAuth(u => {
+      setUser(u); setAuthLoading(false)
+      if (!u) { lock(); setUnlocked(false) }
+    })
   }, [])
 
-  // ── Load all collections after login ──────────────────────────────────────
+  // ── Load all collections after login + unlock ─────────────────────────────
+  // A failed load must NOT fall back to empty lists: the next save would overwrite the real data.
   useEffect(() => {
-    if (!user) return
-    setLoading(true)
+    if (!user || !unlocked) return
+    setLoading(true); setLoadError(null)
     Promise.all([
       loadCollection('jobs'),
       loadCollection('candidates'),
@@ -65,8 +81,11 @@ export default function App() {
     ]).then(([j, c, i, a, n]) => {
       setJobs(j); setCandidates(c); setInterviews(i); setArchives(a)
       setNotesText(n?.[0]?.text || '')
+    }).catch(e => {
+      console.error('[App] loading data failed:', e)
+      setLoadError(e?.message || String(e))
     }).finally(() => setLoading(false))
-  }, [user])
+  }, [user, unlocked, loadTick])
 
   // ── Persist helpers ───────────────────────────────────────────────────────
   const persistJobs       = useCallback(async next => { setJobs(next);       await saveCollection('jobs',       next) }, [])
@@ -124,13 +143,22 @@ export default function App() {
   // ── Render ────────────────────────────────────────────────────────────────
   if (authLoading) return <Centered>Laden…</Centered>
   if (!user)       return <LoginPage onLogin={handleLogin} authError={authError} />
+  if (!unlocked)   return <UnlockPage onUnlocked={() => setUnlocked(true)} onLogout={handleLogout} />
   if (loading)     return <Centered>Daten werden entschlüsselt…</Centered>
+  if (loadError)   return (
+    <Centered>
+      <div style={{ textAlign:'center', maxWidth:420 }}>
+        <div style={{ color:'#991B1B', marginBottom:12 }}>{t.unlock.loadFailed}<br />{loadError}</div>
+        <button className="btn" onClick={() => setLoadTick(x => x + 1)}>{t.unlock.retry}</button>
+      </div>
+    </Centered>
+  )
 
   const shared = { jobs, candidates, interviews, persistJobs, persistCandidates, persistInterviews }
 
   return (
     <div style={{ display:'flex', height:'100vh', overflow:'hidden' }}>
-      <Sidebar view={view} onNavigate={setView} user={user} onLogout={logout} />
+      <Sidebar view={view} onNavigate={setView} user={user} onLogout={handleLogout} />
       <main style={{ flex:1, overflowY:'auto', padding:'28px 32px', background:'#f5f5f4' }}>
         {view === 'dashboard'  && <Dashboard     {...shared} onNavigate={setView} onSelectCandidate={goToCandidate} />}
         {view === 'jobs'       && <JobsView       {...shared} onArchive={handleArchive} onSelectCandidate={goToCandidate} returnToJobId={returnToJobId} onReturnConsumed={() => setReturnToJobId(null)} />}

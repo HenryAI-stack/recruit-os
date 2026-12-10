@@ -22,18 +22,20 @@ Browser (React SPA)
 - **Two GitHub repos are involved**: this app repo (code, deployed via Pages) and a separate **private** data repo (e.g. `recruit-os-data`) that holds only encrypted files. Never assume they're the same repo.
 - **No database.** Every "collection" (`jobs`, `candidates`, `interviews`, `archives`, `notes`) is a single encrypted JSON file (`<name>.enc`) in the data repo, read/written wholesale via the GitHub Contents API (`src/lib/github-storage.js`). There's no partial update — `saveCollection` overwrites the whole file each time.
 - **Auth is a single-user allowlist**, not multi-tenant. `src/lib/auth.js` signs the user out immediately if their Google email doesn't match `VITE_ALLOWED_EMAIL`. Don't build multi-user assumptions into new features unless asked.
-- **Client-side encryption only.** `src/lib/crypto.js` derives an AES-256-GCM key via PBKDF2 (100k iterations) from `VITE_ENCRYPTION_SECRET`, salted with a fixed string (`'recruit-os-v1'`). Encryption/decryption happens in the browser before anything touches the GitHub API.
+- **Client-side encryption only, passphrase-based.** After Google sign-in, `src/views/UnlockPage.jsx` asks for a passphrase. `src/lib/crypto.js` derives the AES-256-GCM data key from it via PBKDF2 (600k iterations, fixed salt `'recruit-os-v2-data'` so every device gets the same key). `data/meta.enc` in the data repo verifies the passphrase. Encryption/decryption happens in the browser before anything touches the GitHub API.
+- **No secrets in the build.** The GitHub token and OpenRouter key are entered in the app and kept per device in `localStorage` (`recruit-os-vault`), encrypted with the data key (`src/lib/session.js`, `src/lib/unlock.js`). At runtime they live only in memory (`session.js`). Never reintroduce a `VITE_*` variable for a secret: the app repo and Pages site are public.
+- **Legacy v1 data** (key from the old `VITE_ENCRYPTION_SECRET`, salt `'recruit-os-v1'`, 100k iterations) is re-encrypted once by `migrateLegacy()` during first setup; `VITE_LEGACY_ENCRYPTION_SECRET` is only built in until that is done.
 
-### Known architectural trade-off (be aware, don't "fix" silently)
+### Security model (be aware, don't "fix" silently)
 
-All `VITE_*` env vars — including `VITE_GITHUB_TOKEN` (a PAT with `repo` scope) and `VITE_ENCRYPTION_SECRET` — are inlined into the built JS bundle by Vite, because there is no server to keep them secret. Security here rests entirely on the **data repo being private** and the **app repo/bundle not being exposed to untrusted parties**. If you touch auth, storage, or build config, preserve this model rather than "helpfully" moving secrets somewhere that assumes a backend exists — there isn't one. If asked to harden this, flag the trade-off explicitly rather than changing it silently.
+The app repo and the GitHub Pages site are **public**, so anything Vite inlines (`VITE_*`) is readable by anyone. Only non-secret config may be built in (Firebase web config, data repo owner/name, allowed email). The Google allowlist only gates the UI; real protection comes from the passphrase (data + stored keys) and the data repo being private. `loadCollection` throws on any error except 404: falling back to `[]` would let the next save overwrite real data.
 
 ## Tech stack
 
 - React 18 + Vite 5 (no TypeScript, no React Router — views are switched via `useState` in `src/App.jsx`)
 - Firebase Auth (`firebase` SDK) — Google Sign-In only
 - `pdfjs-dist` + `mammoth` — client-side PDF/DOCX text extraction from uploaded resumes
-- AI features (resume field extraction, interview questions, text improvement) call out via `src/lib/ai.js`, backed by OpenRouter (`VITE_OPENROUTER_API_KEY`)
+- AI features (resume field extraction, interview questions, text improvement) call out via `src/lib/ai.js`, backed by OpenRouter (key entered at unlock, see `session.js`)
 - Plain CSS (`src/index.css`, utility-style classes like `.btn`, `.field`, `.table`, `.badge`) + inline styles in components — no CSS framework
 - i18n: hand-rolled DE/EN dictionary in `src/lib/i18n.jsx` via a `useT()` hook; German is the primary/default language, English is the secondary
 
@@ -43,7 +45,10 @@ All `VITE_*` env vars — including `VITE_GITHUB_TOKEN` (a PAT with `repo` scope
 |---|---|
 | `src/App.jsx` | App shell: auth gate, collection loading, view routing, persist helpers |
 | `src/lib/auth.js` | Firebase init + Google login + `VITE_ALLOWED_EMAIL` allowlist check |
-| `src/lib/crypto.js` | AES-256-GCM encrypt/decrypt (PBKDF2 key derivation) |
+| `src/lib/crypto.js` | AES-256-GCM encrypt/decrypt (PBKDF2 key derivation from the passphrase) |
+| `src/lib/session.js` | In-memory unlocked secrets + per-device encrypted vault in localStorage |
+| `src/lib/unlock.js` | Passphrase unlock, first-time setup, one-time v1→v2 re-encryption |
+| `src/lib/github-api.js` | Shared GitHub Contents API client (token from session) |
 | `src/lib/github-storage.js` | CRUD for `jobs`/`candidates`/`interviews`/`archives`/`notes` via GitHub Contents API |
 | `src/lib/resume.js` | Encrypted resume upload/download/delete + PDF/DOCX text extraction |
 | `src/lib/ai.js` | OpenRouter-backed AI helpers (extraction, question generation, text improvement) |
@@ -64,11 +69,13 @@ Collections are arrays of plain objects, each with `id` (`crypto.randomUUID()`),
 
 ## Environment variables
 
-Required at build time (GitHub Actions secrets → injected as `VITE_*`):
+Required at build time (GitHub Actions secrets → injected as `VITE_*`), all non-secret:
 
-`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_GITHUB_OWNER`, `VITE_GITHUB_REPO` (the **data** repo name), `VITE_GITHUB_TOKEN` (PAT, `repo` scope), `VITE_ENCRYPTION_SECRET`, `VITE_ALLOWED_EMAIL`, `VITE_OPENROUTER_API_KEY`.
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_GITHUB_OWNER`, `VITE_GITHUB_REPO` (the **data** repo name), `VITE_ALLOWED_EMAIL`. Temporarily `VITE_LEGACY_ENCRYPTION_SECRET` (mapped from the old `VITE_ENCRYPTION_SECRET` secret in `deploy.yml`) until the one-time migration has run.
 
-For local dev, put these in a `.env.local` (gitignored) — `npm run dev` won't have working auth/storage without them.
+The GitHub token (fine-grained, Contents read/write on the data repo only), the OpenRouter key and the passphrase are entered in the app, never in env vars.
+
+For local dev, put these in a `.env.local` (gitignored).
 
 ## Commands
 
