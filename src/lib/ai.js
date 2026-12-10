@@ -15,11 +15,12 @@ async function request(body) {
   try {
     res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
+      // Only Authorization + Content-Type: the optional attribution headers
+      // (HTTP-Referer, X-Title) can fail OpenRouter's CORS preflight, which
+      // makes the browser block the whole request ("Failed to fetch").
       headers: {
         'Authorization': `Bearer ${KEY}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': window.location.origin,
-        'X-Title': 'RecruitOS',
       },
       body: JSON.stringify({ model: MODEL, ...body }),
       signal: ctrl.signal,
