@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import Badge       from '../components/Badge.jsx'
 import Icon        from '../components/Icon.jsx'
+import LocationFlag from '../components/LocationFlag.jsx'
 import { useT }    from '../lib/i18n.jsx'
 
 const AV_COLORS = [['#EBF4FF','#1A56DB'],['#ECFDF5','#065F46'],['#FEF3C7','#92400E'],['#F0EEFF','#4C1D95'],['#FEF2F2','#991B1B']]
@@ -105,7 +106,12 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
           <div className="field"><label>{tj.jobTitle}</label><input value={form.title}    onChange={e=>F('title',e.target.value)}    placeholder={tj.placeholderTitle} /></div>
           <div className="field"><label>{tj.department}</label><input value={form.dept}   onChange={e=>F('dept',e.target.value)}     placeholder={tj.placeholderDept} /></div>
         </div>
-        <div className="field"><label>{tj.location}</label><input value={form.location}   onChange={e=>F('location',e.target.value)} placeholder={tj.placeholderLoc} /></div>
+        <div className="field"><label>{tj.location}</label>
+          <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+            <input value={form.location} onChange={e=>F('location',e.target.value)} placeholder={tj.placeholderLoc} style={{ flex:1 }} />
+            <LocationFlag location={form.location} height={18} />
+          </div>
+        </div>
         <div className="field"><label>{tj.description}</label><textarea value={form.desc} onChange={e=>F('desc',e.target.value)} /></div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
           <div className="field"><label>{tj.linkLabel}</label><input value={linkLabel} onChange={e=>setLinkLabel(e.target.value)} placeholder="e.g. LinkedIn" /></div>
@@ -142,7 +148,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
                 </div>
                 <div style={{ display:'flex', gap:14, fontSize:12, color:'#888' }}>
                   <span style={{ display:'flex',alignItems:'center',gap:4 }}><Icon name="building" size={12} color="#ccc" />{job.dept}</span>
-                  <span style={{ display:'flex',alignItems:'center',gap:4 }}><Icon name="target"   size={12} color="#ccc" />{job.location}</span>
+                  <span style={{ display:'flex',alignItems:'center',gap:4 }}><Icon name="target"   size={12} color="#ccc" />{job.location}<LocationFlag location={job.location} /></span>
                   <span style={{ color:'#ccc' }}>{tj.since} {job.createdAt}</span>
                 </div>
               </div>
@@ -395,7 +401,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
               <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:8 }}>
                 <div style={{ flex:1, minWidth:0, paddingRight:8 }}>
                   <div style={{ fontSize:14, fontWeight:700, marginBottom:3, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{j.title}</div>
-                  <div style={{ fontSize:12, color:'#aaa' }}>{j.dept} · {j.location}</div>
+                  <div style={{ fontSize:12, color:'#aaa', display:'flex', alignItems:'center', gap:4 }}>{j.dept} · {j.location}<LocationFlag location={j.location} /></div>
                 </div>
                 <span style={{ fontSize:10, padding:'2px 8px', borderRadius:100, fontWeight:600, flexShrink:0, background:j.isOpen?'#ECFDF5':'#F7F7F5', color:j.isOpen?'#065F46':'#888' }}>
                   {j.isOpen ? tc.open : tc.closed}
