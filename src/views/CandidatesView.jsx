@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from 'react'
 import Badge        from '../components/Badge.jsx'
 import Icon         from '../components/Icon.jsx'
+import LocationFlag from '../components/LocationFlag.jsx'
 import PhotoUpload  from '../components/PhotoUpload.jsx'
 import DateField    from '../components/DateField.jsx'
 import ResumeUpload from '../components/ResumeUpload.jsx'
@@ -766,7 +767,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
 
       <div className="card" style={{ padding:0, overflow:'hidden' }}>
         <table className="table">
-          <thead><tr><th>{tca.firstName} {tca.lastName}</th><th>{tca.status}</th><th>{t.jobs.candidates}</th><th>{tca.appliedAt}</th><th>{tca.email}</th></tr></thead>
+          <thead><tr><th>{tca.firstName} {tca.lastName}</th><th>{tca.status}</th><th>{tca.job}</th><th>{tca.appliedAt}</th><th>{tca.email}</th></tr></thead>
           <tbody>
             {filtered.map(c => (
               <tr key={c.id} onClick={() => setSelected(c.id)}>
@@ -775,7 +776,16 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
                   <span style={{ fontWeight:500 }}>{c.firstName} {c.lastName}</span>
                 </div></td>
                 <td><Badge status={c.status} /></td>
-                <td style={{ color:'#888' }}>{jobs.find(j=>j.id===c.jobId)?.title??tc.noData}</td>
+                <td style={{ color:'#888' }}>{(() => {
+                  const j = jobs.find(j=>j.id===c.jobId)
+                  if (!j) return tc.noData
+                  return (
+                    <div style={{ display:'flex', alignItems:'center', gap:7 }} title={j.location||undefined}>
+                      <LocationFlag location={j.location} />
+                      <span>{j.title}</span>
+                    </div>
+                  )
+                })()}</td>
                 <td style={{ color:'#888' }}>{c.appliedAt||tc.noData}</td>
                 <td style={{ color:'#888' }}>{c.email}</td>
               </tr>
