@@ -1,7 +1,12 @@
 // src/lib/ai.js
-const KEY = import.meta.env.VITE_OPENROUTER_API_KEY
+const KEY   = import.meta.env.VITE_OPENROUTER_API_KEY
+const MODEL = 'openrouter/free'   // picks a random free model per request
 
-async function callAI(systemPrompt, userContent) {
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+// ── Transport ─────────────────────────────────────────────────────────────────
+
+async function request(body) {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -10,27 +15,60 @@ async function callAI(systemPrompt, userContent) {
       'HTTP-Referer': window.location.origin,
       'X-Title': 'RecruitOS',
     },
-    body: JSON.stringify({
-      model: 'openrouter/free',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user',   content: userContent  },
-      ],
-    }),
+    body: JSON.stringify({ model: MODEL, ...body }),
   })
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
+    let detail = ''
+    try { detail = JSON.parse(errBody)?.error?.message || '' } catch {}
     console.error('[ai.js] OpenRouter error response:', res.status, errBody)
-    throw new Error(`OpenRouter ${res.status}`)
+    const err = new Error(`OpenRouter ${res.status}${detail ? `: ${detail}` : ''}`)
+    err.status = res.status
+    throw err
   }
   const data = await res.json()
-  const content = data?.choices?.[0]?.message?.content
-  if (typeof content !== 'string') {
-    console.error('[ai.js] Unexpected OpenRouter response shape:', data)
+  // Upstream provider failures can arrive as HTTP 200 with an error object
+  if (data?.error) {
+    console.error('[ai.js] OpenRouter upstream error:', data.error)
+    const err = new Error(`OpenRouter: ${data.error.message || 'upstream error'}`)
+    err.status = Number(data.error.code) || 502
+    throw err
+  }
+  return data
+}
+
+// Assistant text from a response; content can be a string or an array of parts
+function messageText(data) {
+  const c = data?.choices?.[0]?.message?.content
+  if (typeof c === 'string') return c
+  if (Array.isArray(c)) return c.map(p => (typeof p === 'string' ? p : p?.text || '')).join('')
+  return ''
+}
+
+// Reasoning models sometimes put their thinking inline as <think>…</think>
+function stripThinking(s) {
+  return String(s || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^[\s\S]*?<\/think>/i, '')   // closing tag without an opening one
+    .trim()
+}
+
+async function callAI(systemPrompt, userContent) {
+  const data = await request({
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user',   content: userContent  },
+    ],
+  })
+  const content = stripThinking(messageText(data))
+  if (!content) {
+    console.error('[ai.js] Empty or unexpected OpenRouter response:', data)
     return null
   }
-  return content.trim() || null
+  return content
 }
+
+// ── Text helpers ──────────────────────────────────────────────────────────────
 
 export async function improveText(text, lang) {
   if (!text || text.trim().length < 15) return null
@@ -40,34 +78,177 @@ export async function improveText(text, lang) {
   return callAI(system, text)
 }
 
-export async function extractCandidateInfo(resumeText, lang) {
-  if (!resumeText || resumeText.trim().length < 50) return null
-  const tpl = '{"firstName":"","lastName":"","email":"","phone":"","mobile":"","address":"","birthday":"","notes":""}'
-  const system = lang === 'de'
-    ? `Extrahiere Infos aus dem Lebenslauf. Gib NUR dieses JSON zurück (kein Markdown, keine Erklärung): ${tpl}. Geburtstag: YYYY-MM-DD. notes = professioneller Ersteindruck 3-4 Sätze.`
-    : `Extract info from this resume. Return ONLY this JSON (no markdown, no explanation): ${tpl}. Birthday: YYYY-MM-DD. notes = professional first impression 3-4 sentences.`
-  const raw = await callAI(system, resumeText.slice(0, 6000))
-  if (!raw) return null
-
-  let parsed = null
-  try {
-    parsed = JSON.parse(raw.replace(/```json|```/g,'').trim())
-  } catch {
-    const m = raw.match(/\{[\s\S]*\}/)
-    if (m) { try { parsed = JSON.parse(m[0]) } catch {} }
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    console.error('[ai.js] extractCandidateInfo: AI did not return a valid object. Raw response:', raw)
-    return null
-  }
-  return parsed
-}
-
 export async function generateInterviewQuestions(jobTitle, jobDesc, candidateNotes, lang) {
   const system = lang === 'de'
     ? `HR-Interviewer: Erstelle 9 Interviewfragen für die Position. Mix: 3 fachlich, 3 Verhalten (STAR), 2 Motivation, 1 Kultur. NUR nummerierte Liste – keine Einleitung, keine Kategorie-Überschriften.`
     : `HR interviewer: Create 9 interview questions for this position. Mix: 3 technical, 3 behavioral (STAR), 2 motivation, 1 culture fit. Return ONLY a numbered list – no introduction, no category headers.`
   const ctx = [`Position: ${jobTitle}`, jobDesc ? `Description: ${jobDesc.slice(0,500)}` : '', candidateNotes ? `Candidate: ${candidateNotes.slice(0,400)}` : ''].filter(Boolean).join('\n\n')
   return callAI(system, ctx)
+}
+
+// ── CV → candidate fields ─────────────────────────────────────────────────────
+
+export const CANDIDATE_FIELDS = ['firstName','lastName','email','phone','mobile','address','birthday','notes']
+
+// Alternative key names free models like to use (compared lowercase, letters/digits only)
+const KEY_ALIASES = {
+  firstName: ['firstname','givenname','vorname','first'],
+  lastName:  ['lastname','familyname','surname','nachname','last'],
+  email:     ['email','mail','emailaddress','emailadresse'],
+  phone:     ['phone','telephone','telefon','tel','phonenumber','telefonnummer','festnetz'],
+  mobile:    ['mobile','mobil','handy','cell','cellphone','mobilephone','mobilnummer','mobiltelefon'],
+  address:   ['address','adresse','anschrift','wohnort','location'],
+  birthday:  ['birthday','birthdate','dateofbirth','dob','geburtsdatum','geburtstag'],
+  notes:     ['notes','note','notizen','summary','zusammenfassung','ersteindruck','firstimpression'],
+}
+const keyId = k => String(k).toLowerCase().replace(/[^a-z0-9]/g, '')
+const EMPTY_VALUE = /^(n\/?a|null|none|nil|unknown|unbekannt|keine angabe|nicht angegeben|not provided|not available|-+|–|—|\?+)$/i
+
+function toText(v) {
+  if (v == null) return ''
+  if (typeof v === 'string') return v.trim()
+  if (typeof v === 'number') return String(v)
+  if (Array.isArray(v)) return v.map(toText).filter(Boolean).join(', ')
+  if (typeof v === 'object') return Object.values(v).map(toText).filter(Boolean).join(', ')
+  return ''
+}
+
+// Normalise any common date notation to YYYY-MM-DD (what DateField expects)
+function toIsoDate(s) {
+  const t = s.trim()
+  let y, m, d, mm
+  if ((mm = t.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/)))      [, y, m, d] = mm
+  else if ((mm = t.match(/^(\d{1,2})[-./ ](\d{1,2})[-./ ](\d{4})$/))) {
+    [, d, m, y] = mm
+    if (Number(m) > 12 && Number(d) <= 12) [d, m] = [m, d]           // US order
+  } else return ''
+  const Y = Number(y), M = Number(m), D = Number(d)
+  if (Y < 1900 || Y > new Date().getFullYear() || M < 1 || M > 12 || D < 1 || D > 31) return ''
+  return `${Y}-${String(M).padStart(2,'0')}-${String(D).padStart(2,'0')}`
+}
+
+function findFields(obj) {
+  const byId = {}
+  for (const [k, v] of Object.entries(obj)) byId[keyId(k)] = v
+  const out = {}
+  for (const f of CANDIDATE_FIELDS) {
+    const hit = KEY_ALIASES[f].find(a => byId[a] !== undefined)
+    if (hit) out[f] = toText(byId[hit])
+  }
+  if (!out.firstName && !out.lastName && byId.name) {   // single "name" field
+    const parts = toText(byId.name).split(/\s+/).filter(Boolean)
+    if (parts.length > 1) { out.lastName = parts.pop(); out.firstName = parts.join(' ') }
+    else if (parts.length === 1) out.lastName = parts[0]
+  }
+  return out
+}
+
+/** Turns whatever the model returned into { firstName, …, notes } with only non-empty strings. */
+export function normalizeCandidate(parsed) {
+  let obj = parsed
+  if (Array.isArray(obj)) obj = obj.find(x => x && typeof x === 'object')
+  if (!obj || typeof obj !== 'object') return null
+
+  let found = findFields(obj)
+  if (!Object.values(found).some(Boolean)) {
+    // wrapped, e.g. { "candidate": { … } }
+    const inner = Object.values(obj).find(v => v && typeof v === 'object' && !Array.isArray(v))
+    if (inner) found = findFields(inner)
+  }
+
+  const result = {}
+  for (const f of CANDIDATE_FIELDS) {
+    let v = (found[f] || '').trim()
+    if (!v || EMPTY_VALUE.test(v)) continue
+    if (f === 'email') {
+      const m = v.match(/[^\s<>()"',;:]+@[^\s<>()"',;:]+\.[a-z]{2,}/i)
+      v = m ? m[0] : ''
+    }
+    if (f === 'birthday') v = toIsoDate(v)
+    if (v) result[f] = v
+  }
+  return Object.keys(result).length ? result : null
+}
+
+// Every balanced {...} block in a string (respects quoted strings)
+function* jsonObjectCandidates(s) {
+  for (let start = s.indexOf('{'); start !== -1; start = s.indexOf('{', start + 1)) {
+    let depth = 0, inStr = false, esc = false
+    for (let i = start; i < s.length; i++) {
+      const ch = s[i]
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue }
+      if (ch === '"') inStr = true
+      else if (ch === '{') depth++
+      else if (ch === '}' && --depth === 0) { yield s.slice(start, i + 1); break }
+    }
+  }
+}
+
+/** Best candidate object found in a model reply (handles prose, ```json fences, <think> blocks). */
+export function parseCandidateReply(raw) {
+  const text = stripThinking(raw)
+  if (!text) return null
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const sources = [fence?.[1], text].filter(Boolean)
+  let best = null, bestCount = 0
+  const consider = value => {
+    const n = normalizeCandidate(value)
+    const count = n ? Object.keys(n).length : 0
+    if (count > bestCount) { best = n; bestCount = count }
+  }
+  for (const src of sources) {
+    try { consider(JSON.parse(src.trim())) } catch {}
+    if (bestCount) return best
+    for (const block of jsonObjectCandidates(src)) {
+      try { consider(JSON.parse(block)) } catch {}
+    }
+    if (bestCount) return best
+  }
+  return best
+}
+
+/**
+ * Extract structured candidate data from CV text.
+ * Returns { firstName, lastName, email, phone, mobile, address, birthday, notes } (only fields
+ * that were found) or throws an Error with a readable message.
+ */
+export async function extractCandidateInfo(resumeText, lang) {
+  const text = String(resumeText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+  if (text.length < 50) return null
+
+  const tpl = '{"firstName":"","lastName":"","email":"","phone":"","mobile":"","address":"","birthday":"","notes":""}'
+  const system = lang === 'de'
+    ? `Du extrahierst Kandidatendaten aus einem Lebenslauf. Antworte AUSSCHLIESSLICH mit einem JSON-Objekt in genau dieser Form (kein Markdown, keine Erklärung): ${tpl}
+Regeln: Unbekannte Felder als "" lassen. phone = Festnetz bzw. einzige Telefonnummer, mobile = Mobilnummer. birthday im Format YYYY-MM-DD. address = Straße, PLZ Ort. notes = professioneller Ersteindruck in 3-4 Sätzen auf Deutsch.`
+    : `You extract candidate data from a resume. Reply ONLY with a JSON object in exactly this shape (no markdown, no explanation): ${tpl}
+Rules: leave unknown fields as "". phone = landline or the only phone number, mobile = mobile number. birthday as YYYY-MM-DD. address = street, ZIP city. notes = professional first impression in 3-4 sentences in English.`
+  const messages = [
+    { role: 'system', content: system },
+    { role: 'user',   content: text.slice(0, 8000) },
+  ]
+
+  // The free router picks a random model per call, so a bad answer is worth one or two retries.
+  let jsonMode  = true      // ask for JSON mode; dropped if the router can't serve it
+  let lastError = null
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const data = await request({
+        messages,
+        temperature: 0,
+        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      })
+      const msg    = data?.choices?.[0]?.message
+      const result = parseCandidateReply(messageText(data))
+                  || (typeof msg?.reasoning === 'string' ? parseCandidateReply(msg.reasoning) : null)
+      if (result) return result
+      console.warn(`[ai.js] extractCandidateInfo attempt ${attempt}: no usable fields (model: ${data?.model}). Raw response:`, messageText(data))
+      lastError = new Error(lang === 'de' ? 'KI-Antwort enthielt keine verwertbaren Daten' : 'AI response contained no usable data')
+    } catch (e) {
+      lastError = e
+      if (jsonMode && [400, 404, 422].includes(e.status)) { jsonMode = false; attempt--; continue }
+      if ([401, 402, 403].includes(e.status)) throw e        // key / credit problems: retrying won't help
+      await sleep(1500 * attempt)                             // 429, 5xx, network
+    }
+  }
+  throw lastError
 }

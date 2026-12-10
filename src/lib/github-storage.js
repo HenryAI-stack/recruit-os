@@ -17,14 +17,27 @@ const HEADERS = {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
+// cache:'no-store' — GitHub API responses are browser-cached for 60 s. Without it,
+// two saves within a minute read a stale sha and the second PUT fails with 409.
 async function getFile(filename) {
-  const res = await fetch(`${BASE}/${filename}`, { headers: HEADERS })
+  const res = await fetch(`${BASE}/${filename}`, {
+    headers: { ...HEADERS, Accept: 'application/vnd.github.object+json' },
+    cache: 'no-store',
+  })
   if (res.status === 404) return { content: null, sha: null }
   if (!res.ok) throw new Error(`GitHub API error: ${res.status}`)
   const json = await res.json()
-  // GitHub returns base64-encoded file content
-  const raw = atob(json.content.replace(/\n/g, ''))
-  return { content: raw, sha: json.sha }
+  // GitHub returns base64-encoded file content (only for files ≤ 1 MB)
+  if (json.encoding === 'base64' && json.content) {
+    return { content: atob(json.content.replace(/\n/g, '')), sha: json.sha }
+  }
+  // Files > 1 MB (e.g. candidates.enc with many photos) need the raw media type
+  const rawRes = await fetch(`${BASE}/${filename}`, {
+    headers: { ...HEADERS, Accept: 'application/vnd.github.raw+json' },
+    cache: 'no-store',
+  })
+  if (!rawRes.ok) throw new Error(`GitHub API error: ${rawRes.status}`)
+  return { content: (await rawRes.text()).trim(), sha: json.sha }
 }
 
 async function putFile(filename, encryptedContent, sha) {

@@ -8,6 +8,7 @@ import { extractCandidateInfo } from '../lib/ai.js'
 export default function ResumeUpload({ candidateId, hasResume, onResumeChange, onDataExtracted }) {
   const { lang }              = useT()
   const inputRef              = useRef()
+  const lastFileRef           = useRef(null)  // { candidateId, file } — the CV just uploaded in this session
   const [uploading,  setUploading]  = useState(false)
   const [extracting, setExtracting] = useState(false) // download + AI
   const [deleting,   setDeleting]   = useState(false)
@@ -35,7 +36,8 @@ export default function ResumeUpload({ candidateId, hasResume, onResumeChange, o
     try {
       const buffer = await file.arrayBuffer()
       await saveResume(candidateId, buffer, file.name)
-      onResumeChange(true, file.name)
+      lastFileRef.current = { candidateId, file }
+      await onResumeChange(true, file.name)
       showStatus(de ? 'Lebenslauf gespeichert ✓' : 'Resume saved ✓')
     } catch(e) {
       setError(de ? 'Fehler beim Speichern.' : 'Error saving resume.')
@@ -47,26 +49,28 @@ export default function ResumeUpload({ candidateId, hasResume, onResumeChange, o
   async function handleExtract() {
     setError(null); setExtracting(true)
     try {
-      // 1. Load & decrypt from GitHub
-      const resume = await loadResume(candidateId)
-      if (!resume) throw new Error('Resume not found')
-
-      // 2. Rebuild File object for text extraction
-      const blob = new Blob([resume.bytes])
-      const file = new File([blob], resume.filename)
-
-      // 3. Extract text
-      const text = await extractText(file)
-      if (!text || text.trim().length < 50) throw new Error('Could not extract text')
-
-      // 4. AI → structured candidate fields
-      const data = await extractCandidateInfo(text, lang)
-      if (data && typeof data === 'object') {
-        onDataExtracted(data)
-        showStatus(de ? 'Daten aus Lebenslauf extrahiert ✓' : 'Data extracted from resume ✓')
-      } else {
-        throw new Error(de ? 'KI konnte keine Daten extrahieren' : 'AI could not extract data')
+      // 1. Use the file just uploaded, otherwise load & decrypt it from GitHub
+      let file = lastFileRef.current?.candidateId === candidateId ? lastFileRef.current.file : null
+      if (!file) {
+        const resume = await loadResume(candidateId)
+        if (!resume) throw new Error(de ? 'Lebenslauf nicht gefunden' : 'Resume not found')
+        file = new File([new Blob([resume.bytes])], resume.filename)
       }
+
+      // 2. Extract text
+      const text = await extractText(file)
+      if (!text || text.trim().length < 50) throw new Error(de
+        ? 'Kein Text im Dokument gefunden (eingescanntes PDF?)'
+        : 'No text found in the document (scanned PDF?)')
+
+      // 3. AI → structured candidate fields
+      const data = await extractCandidateInfo(text, lang)
+      if (!data || typeof data !== 'object') throw new Error(de ? 'KI konnte keine Daten extrahieren' : 'AI could not extract data')
+
+      // 4. Merge into the candidate and persist (awaited, so save errors are shown)
+      await onDataExtracted(data)
+      const n = Object.keys(data).length
+      showStatus(de ? `${n} Felder aus Lebenslauf übernommen ✓` : `${n} fields extracted from resume ✓`)
     } catch(e) {
       setError(de ? `Fehler: ${e.message}` : `Error: ${e.message}`)
       console.error(e)
@@ -92,7 +96,8 @@ export default function ResumeUpload({ candidateId, hasResume, onResumeChange, o
     setDeleting(true)
     try {
       await deleteResume(candidateId)
-      onResumeChange(false, null)
+      lastFileRef.current = null
+      await onResumeChange(false, null)
       showStatus(de ? 'Lebenslauf gelöscht.' : 'Resume deleted.')
     } catch(e) { setError(de ? 'Fehler beim Löschen.' : 'Error deleting.') }
     finally { setDeleting(false) }

@@ -6,7 +6,7 @@ import PhotoUpload  from '../components/PhotoUpload.jsx'
 import DateField    from '../components/DateField.jsx'
 import ResumeUpload from '../components/ResumeUpload.jsx'
 import { useT }     from '../lib/i18n.jsx'
-import { improveText, generateInterviewQuestions, extractCandidateInfo } from '../lib/ai.js'
+import { improveText, generateInterviewQuestions, extractCandidateInfo, CANDIDATE_FIELDS } from '../lib/ai.js'
 import { saveResume, extractText } from '../lib/resume.js'
 
 const STATUSES   = ['Eingegangen','Erstgespräch','Technisches Gespräch','Ausgewählt','Abgelehnt']
@@ -193,7 +193,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
   useEffect(() => {
     if (openCandidateId) {
       setSelected(openCandidateId)
-      setShowForm(false); setEditCand(false)
+      setShowForm(false); setEditCand(false); resetCvImport()
       onCandidateOpened?.()
     }
   }, [openCandidateId])
@@ -211,9 +211,10 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
   const [questions,      setQuestions]      = useState(null)
   const [questionsLoading, setQuestionsLoading] = useState(false)
   const [questionsError,   setQuestionsError]   = useState(null)
-  const [pendingResume,  setPendingResume]  = useState(null)  // { file, name } for new candidates
+  const [pendingResume,  setPendingResume]  = useState(null)  // { file, name } picked in the new/edit form
   const [cvExtracting,   setCvExtracting]   = useState(false)
   const [cvError,        setCvError]        = useState(null)
+  const [cvStatus,       setCvStatus]       = useState(null)
   const notesRef = useRef('')
   const cvInputRef = useRef()   // always holds the latest notes value, avoids stale closure
 
@@ -258,8 +259,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
   async function handleDataExtracted(data) {
     if (!data || typeof data !== 'object') return
     const merge = {}
-    const fields = ['firstName','lastName','email','phone','mobile','address','birthday','notes']
-    fields.forEach(k => {
+    CANDIDATE_FIELDS.forEach(k => {
       const v = data[k]
       if (typeof v === 'string' && v.trim()) merge[k] = v.trim()
     })
@@ -293,35 +293,49 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
     } finally { setQuestionsLoading(false) }
   }
 
+  function resetCvImport() {
+    setPendingResume(null); setCvError(null); setCvStatus(null)
+  }
+
   async function handleSave() {
     if (!form.firstName.trim()||!form.lastName.trim()) return
-    setSaving(true)
-    const newId = editCand ? selected : crypto.randomUUID()
-    const next = editCand
-      ? candidates.map(c=>c.id===selected?{...c,...form}:c)
-      : [...candidates,{ ...form, id:newId, photo:null,
-          hasResume: !!pendingResume,
-          resumeName: pendingResume?.name || null,
-          createdAt:new Date().toISOString().split('T')[0] }]
-    await persistCandidates(next)
-    // Save pending resume for new candidates
-    if (!editCand && pendingResume) {
-      try {
-        const buf = await pendingResume.file.arrayBuffer()
-        await saveResume(newId, buf, pendingResume.name)
-      } catch(e) { console.error('Resume save error:', e) }
-    }
-    setShowForm(false); setEditCand(false); setForm(EMPTY)
-    setPendingResume(null); setCvError(null); setSaving(false)
+    setSaving(true); setCvError(null)
+    try {
+      const id = editCand ? selected : crypto.randomUUID()
+      // Store a CV picked in the form first (new and edited candidates), so the
+      // record never claims a resume that failed to upload.
+      let resumeFields = {}
+      if (pendingResume) {
+        try {
+          await saveResume(id, await pendingResume.file.arrayBuffer(), pendingResume.name)
+          resumeFields = { hasResume: true, resumeName: pendingResume.name }
+        } catch(e) {
+          console.error('Resume save error:', e)
+          setCvError(lang==='de' ? `Lebenslauf konnte nicht gespeichert werden: ${e.message}` : `Resume could not be saved: ${e.message}`)
+          return
+        }
+      }
+      const next = editCand
+        ? candidates.map(c=>c.id===selected?{...c,...form,...resumeFields}:c)
+        : [...candidates,{ ...form, id, photo:null, hasResume:false, resumeName:null, ...resumeFields,
+            createdAt:new Date().toISOString().split('T')[0] }]
+      await persistCandidates(next)
+      setShowForm(false); setEditCand(false); setForm(EMPTY); resetCvImport()
+    } catch(e) {
+      console.error('Candidate save error:', e)
+      setCvError(lang==='de' ? `Speichern fehlgeschlagen: ${e.message}` : `Save failed: ${e.message}`)
+    } finally { setSaving(false) }
   }
 
   function startEdit() {
     const notes = candidate.notes||''
-    setForm({ firstName:candidate.firstName, lastName:candidate.lastName, email:candidate.email,
-              phone:candidate.phone, jobId:candidate.jobId, status:candidate.status,
+    // Only editable fields — hasResume/resumeName/photo stay untouched on save
+    setForm({ firstName:candidate.firstName||'', lastName:candidate.lastName||'', email:candidate.email||'',
+              phone:candidate.phone||'', mobile:candidate.mobile||'', address:candidate.address||'',
+              birthday:candidate.birthday||'', jobId:candidate.jobId||'', status:candidate.status,
               notes, appliedAt:candidate.appliedAt||'' })
     notesRef.current = notes
-    setNotesAiApplied(false); setNotesError(null)
+    setNotesAiApplied(false); setNotesError(null); resetCvImport()
     setEditCand(true); setShowForm(true)
   }
 
@@ -361,30 +375,36 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
   function renderCandForm(title) {
     async function handleCvFile(e) {
       const file = e.target.files?.[0]
+      e.target.value = ''   // allow picking the same file again
       if (!file) return
       const ext = file.name.split('.').pop().toLowerCase()
       if (!['pdf','docx'].includes(ext)) { setCvError(lang==='de'?'Nur PDF oder DOCX.':'Only PDF or DOCX.'); return }
-      setPendingResume({ file, name: file.name }); setCvError(null)
+      if (file.size > 8 * 1024 * 1024) { setCvError(lang==='de'?'Datei zu groß (max. 8 MB).':'File too large (max. 8 MB).'); return }
+      setPendingResume({ file, name: file.name }); setCvError(null); setCvStatus(null)
     }
 
     async function handleCvExtract() {
       if (!pendingResume) return
-      setCvExtracting(true); setCvError(null)
+      setCvExtracting(true); setCvError(null); setCvStatus(null)
       try {
         const text = await extractText(pendingResume.file)
-        if (!text || text.trim().length < 50) throw new Error(lang==='de'?'Text konnte nicht gelesen werden':'Could not read text from file')
+        if (!text || text.trim().length < 50) throw new Error(lang==='de'
+          ? 'Kein Text im Dokument gefunden (eingescanntes PDF?)'
+          : 'No text found in the document (scanned PDF?)')
         const data = await extractCandidateInfo(text, lang)
         if (!data || typeof data !== 'object') throw new Error(lang==='de'?'KI konnte keine Daten extrahieren':'AI could not extract data')
-        const fields = ['firstName','lastName','email','phone','mobile','address','birthday','notes']
-        fields.forEach(k => {
-          const v = data[k]
-          if (typeof v === 'string' && v.trim()) {
-            const val = v.trim()
-            setForm(f=>({...f,[k]:val}))
-            if (k==='notes') notesRef.current = val
-          }
+        const merge = {}
+        CANDIDATE_FIELDS.forEach(k => {
+          if (typeof data[k] === 'string' && data[k].trim()) merge[k] = data[k].trim()
         })
-      } catch(e) { setCvError(`${lang==='de'?'Fehler':'Error'}: ${e.message}`) }
+        setForm(f => ({ ...f, ...merge }))
+        if (merge.notes) { notesRef.current = merge.notes; setNotesAiApplied(false) }
+        const n = Object.keys(merge).length
+        setCvStatus(lang==='de' ? `${n} Felder befüllt ✓ – bitte prüfen und speichern.` : `${n} fields filled ✓ – please review and save.`)
+      } catch(e) {
+        console.error('CV extraction error:', e)
+        setCvError(`${lang==='de'?'Fehler':'Error'}: ${e.message}`)
+      }
       finally { setCvExtracting(false) }
     }
 
@@ -415,13 +435,17 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
             </button>
           )}
           {pendingResume && (
-            <button type="button" className="btn btn-sm" style={{ color:'#aaa', border:'none' }} onClick={() => { setPendingResume(null); setCvError(null) }}>
+            <button type="button" className="btn btn-sm" style={{ color:'#aaa', border:'none' }} onClick={resetCvImport}>
               <Icon name="x" size={12} color="#aaa" />
             </button>
           )}
         </div>
-        {cvError && <p style={{ fontSize:11, color:'#EF4444', marginTop:6 }}>{cvError}</p>}
-        <p style={{ fontSize:10, color:'#bbb', marginTop:6 }}>{lang==='de'?'Das Dokument wird nach dem Speichern verschlüsselt hinterlegt.':'The file will be stored encrypted after saving.'}</p>
+        {cvStatus && <p style={{ fontSize:11, color:'#10B981', fontWeight:500, marginTop:6 }}>{cvStatus}</p>}
+        {cvError  && <p style={{ fontSize:11, color:'#EF4444', marginTop:6 }}>{cvError}</p>}
+        <p style={{ fontSize:10, color:'#bbb', marginTop:6 }}>
+          {lang==='de'?'Das Dokument wird nach dem Speichern verschlüsselt hinterlegt.':'The file will be stored encrypted after saving.'}
+          {editCand && candidate?.hasResume && (lang==='de' ? ' Ein vorhandener Lebenslauf wird dabei ersetzt.' : ' This replaces the existing resume.')}
+        </p>
       </div>
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
         <Field label={tca.firstName} value={form.firstName} onChange={v=>F('firstName',v)} placeholder={tca.firstName} />
@@ -476,7 +500,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
         {notesError && <p style={{ fontSize:11, color:'#EF4444', marginTop:4 }}>{notesError}</p>}
       </div>
       <div style={{ display:'flex', gap:8, justifyContent:'flex-end' }}>
-        <button className="btn btn-sm" onClick={() => { setShowForm(false); setEditCand(false) }}>{tc.cancel}</button>
+        <button className="btn btn-sm" onClick={() => { setShowForm(false); setEditCand(false); resetCvImport() }}>{tc.cancel}</button>
         <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={saving}>
           <Icon name="save" size={13} color="#fff" />{saving?tc.saving:tc.save}
         </button>
@@ -493,7 +517,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
     return (
       <div>
         <button className="btn btn-sm" onClick={() => {
-          setSelected(null); setShowForm(false); setEditCand(false); setShowIvForm(false); setEditingIvId(null)
+          setSelected(null); setShowForm(false); setEditCand(false); setShowIvForm(false); setEditingIvId(null); resetCvImport()
           if (fromView) onBack(fromView, fromJobId)
         }} style={{ marginBottom:20 }}>
           <Icon name="arrowLeft" size={14} />
@@ -685,7 +709,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
           <h1 className="page-title">{tca.title}</h1>
           <p className="page-sub">{tca.subtitle.replace('{n}',candidates.length)}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => { setForm(EMPTY); setEditCand(false); setShowForm(v=>!v) }}>
+        <button className="btn btn-primary" onClick={() => { setForm(EMPTY); setEditCand(false); resetCvImport(); setShowForm(v=>!v) }}>
           <Icon name="plus" size={14} color="#fff" />{tca.newCandidate}
         </button>
       </div>
