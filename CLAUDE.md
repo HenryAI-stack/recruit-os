@@ -66,7 +66,7 @@ Collections are arrays of plain objects, each with `id` (`crypto.randomUUID()`),
 - **Candidates**: `status` drives the pipeline (`Eingegangen → Erstgespräch → Technisches Gespräch → Ausgewählt/Abgelehnt`); status is auto-derived (upgraded, never downgraded) from the interview type added, via `deriveStatus()` in `CandidatesView.jsx`.
 - **Interviews**: status uses `ivStatus` (`planned`/`done`/`noshow`) with a fallback to a legacy boolean `done` field for backward compatibility — keep both readable when touching this code (see `getIvStatus()`).
 - **Archive**: archiving a job moves the job + its candidates + their interviews into one `archives` entry and removes them from the active collections; restoring reverses this.
-- Resumes are stored separately per candidate at `data/resumes/<candidateId>.enc` (encrypted `{filename, base64 data}`), not inside the candidate record itself.
+- Resumes are stored separately per candidate at `data/resumes/<candidateId>.enc`, not inside the candidate record itself. Since Dec 2026 the file is binary: `ROS1` + AES-GCM (iv + ciphertext) of `[u32 name length][UTF-8 filename][file bytes]`, uploaded as ~1.33× the file size. Older resumes are text (base64 of encrypted JSON `{filename, base64 data}`, ~2.4× the file size on upload, which made GitHub answer large CVs with 500); `loadResume` reads both. `ghPut` retries 409/5xx up to 3 times with a fresh sha and adds GitHub's error message to the thrown error.
 
 ## Environment variables
 

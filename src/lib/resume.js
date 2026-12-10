@@ -1,46 +1,59 @@
 // src/lib/resume.js
 // Resume storage (encrypted in GitHub) + text extraction (PDF / DOCX).
 
-import { encrypt, decrypt } from './crypto.js'
-import { ghMeta, ghGet as ghGetData, ghPut as ghPutData, ghDelete as ghDeleteData } from './github-api.js'
+import { decrypt, encryptBytes, decryptBytes, bytesToBase64 } from './crypto.js'
+import { ghMeta, ghGetBytes, ghPutBase64, ghDelete as ghDeleteData } from './github-api.js'
 
-// Resumes live in data/resumes/<candidateId>.enc in the private data repo
-const ghGet    = path               => ghGetData(`resumes/${path}`)
-const ghPut    = (path, content, sha) => ghPutData(`resumes/${path}`, content, sha, `resume ${path}`)
-const ghDelete = (path, sha)        => ghDeleteData(`resumes/${path}`, sha, `delete resume ${path}`)
-const ghMetaR  = path               => ghMeta(`resumes/${path}`)
+// Resumes live in data/resumes/<candidateId>.enc in the private data repo.
+//
+// Format (since Dec 2026): binary "ROS1" + AES-GCM(iv + ciphertext) of
+//   [4-byte name length][UTF-8 filename][file bytes]
+// Older resumes are text: base64 of AES-GCM(JSON {filename, data: base64 file}). That nested
+// base64 made the upload ~2.4× the file size and GitHub's Contents API answered large ones with
+// 500. The binary format uploads ~1.33× the file size. Both formats are read.
+const MAGIC = [0x52, 0x4f, 0x53, 0x31]   // "ROS1"
+const file  = id => `resumes/${id}.enc`
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /** Encrypt and save resume to GitHub. Returns nothing. */
 export async function saveResume(candidateId, fileBuffer, filename) {
-  // Convert to base64 in chunks — spreading millions of bytes at once
-  // causes "Maximum call stack size exceeded" for large files.
-  const bytes  = new Uint8Array(fileBuffer)
-  const CHUNK  = 8192
-  let binary   = ''
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-  }
-  const b64     = btoa(binary)
-  const payload = await encrypt({ filename, data: b64 })
-  const meta    = await ghMetaR(`${candidateId}.enc`)   // only the sha is needed here
-  await ghPut(`${candidateId}.enc`, payload, meta?.sha)
+  const bytes = new Uint8Array(fileBuffer)
+  const name  = new TextEncoder().encode(filename || 'resume')
+  const plain = new Uint8Array(4 + name.length + bytes.length)
+  new DataView(plain.buffer).setUint32(0, name.length)
+  plain.set(name, 4)
+  plain.set(bytes, 4 + name.length)
+  const sealed = await encryptBytes(plain)
+  const out    = new Uint8Array(MAGIC.length + sealed.length)
+  out.set(MAGIC, 0)
+  out.set(sealed, MAGIC.length)
+  const meta = await ghMeta(file(candidateId))   // only the sha is needed here
+  await ghPutBase64(file(candidateId), bytesToBase64(out), meta?.sha, `resume ${candidateId}.enc`)
 }
 
-/** Load and decrypt resume. Returns { filename, data: Uint8Array } or null. */
+/** Load and decrypt resume. Returns { filename, bytes: Uint8Array } or null. */
 export async function loadResume(candidateId) {
-  const { content } = await ghGet(`${candidateId}.enc`)
-  if (!content) return null
-  const { filename, data } = await decrypt(content)
-  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+  const raw = await ghGetBytes(file(candidateId))
+  if (!raw || !raw.length) return null
+  if (MAGIC.every((b, i) => raw[i] === b)) {
+    const plain   = await decryptBytes(raw.subarray(MAGIC.length))
+    const nameLen = new DataView(plain.buffer, plain.byteOffset).getUint32(0)
+    const filename = new TextDecoder().decode(plain.subarray(4, 4 + nameLen))
+    return { filename, bytes: plain.subarray(4 + nameLen) }
+  }
+  // Legacy text format
+  const { filename, data } = await decrypt(new TextDecoder().decode(raw).trim())
+  const bin   = atob(data)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
   return { filename, bytes }
 }
 
 /** Delete resume from GitHub. */
 export async function deleteResume(candidateId) {
-  const meta = await ghMetaR(`${candidateId}.enc`)
-  if (meta?.sha) await ghDelete(`${candidateId}.enc`, meta.sha)
+  const meta = await ghMeta(file(candidateId))
+  if (meta?.sha) await ghDeleteData(file(candidateId), meta.sha, `delete resume ${candidateId}.enc`)
 }
 
 // ── Text extraction ───────────────────────────────────────────────────────────

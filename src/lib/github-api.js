@@ -58,13 +58,45 @@ export async function ghGet(path) {
   return { content: (await res.text()).trim(), sha: meta.sha }
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/**
+ * Create/update a file. GitHub's Contents API sometimes answers 5xx (or 409 when the branch
+ * moved in between, e.g. right after another commit) although a retry succeeds. So on 409/5xx
+ * we wait, re-read the current sha (the failed write may even have gone through) and try again.
+ */
 export async function ghPut(path, content, sha, message = `update ${path}`) {
-  const res = await ghFetch(`${BASE}/${path}`, {
-    method: 'PUT',
-    headers: headers(),
-    body: JSON.stringify({ message, content: btoa(content), ...(sha ? { sha } : {}) }),
-  })
-  if (!res.ok) throw ghError(res, 'write')
+  return ghPutBase64(path, btoa(content), sha, message)
+}
+
+/** Like ghPut, but `b64` is the file's content already base64-encoded (binary files). */
+export async function ghPutBase64(path, b64, sha, message = `update ${path}`) {
+  const body = () => JSON.stringify({ message, content: b64, ...(sha ? { sha } : {}) })
+  const payload = b64
+  for (let attempt = 1; ; attempt++) {
+    const res = await ghFetch(`${BASE}/${path}`, { method: 'PUT', headers: headers(), body: body() })
+    if (res.ok) return
+    const retriable = res.status === 409 || res.status >= 500
+    if (!retriable || attempt >= 4) {
+      let detail = ''
+      try { detail = (await res.json())?.message || '' } catch {}
+      console.error('[github-api] write failed:', path, res.status, detail, `(${Math.round(payload.length / 1024)} KB, attempt ${attempt})`)
+      const err = ghError(res, 'write')
+      if (detail) err.message += `: ${detail}`
+      throw err
+    }
+    console.warn(`[github-api] write ${path} → ${res.status}, retry ${attempt}`)
+    await sleep(1000 * attempt)
+    sha = (await ghMeta(path))?.sha || null
+  }
+}
+
+/** The file's raw bytes (any size), or null if it doesn't exist. */
+export async function ghGetBytes(path) {
+  const res = await ghFetch(`${BASE}/${path}`, { headers: headers('application/vnd.github.raw+json'), cache: 'no-store' })
+  if (res.status === 404) return null
+  if (!res.ok) throw ghError(res, 'read')
+  return new Uint8Array(await res.arrayBuffer())
 }
 
 export async function ghDelete(path, sha, message = `delete ${path}`) {

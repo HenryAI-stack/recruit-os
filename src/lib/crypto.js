@@ -31,7 +31,7 @@ export const deriveLegacyKey = secret     => deriveKey(secret, LEGACY_SALT, LEGA
 
 // Safe base64 encoding — processes in 8 KB chunks to avoid
 // "Maximum call stack size exceeded" when spreading large Uint8Arrays.
-function bytesToBase64(bytes) {
+export function bytesToBase64(bytes) {
   const CHUNK = 8192
   let binary = ''
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -56,6 +56,22 @@ export async function decryptWith(key, base64) {
   const ciphertext= combined.slice(12)
   const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext)
   return JSON.parse(new TextDecoder().decode(decrypted))
+}
+
+/** Encrypt raw bytes → iv (12 bytes) + AES-GCM ciphertext. For binary files (resumes). */
+export async function encryptBytes(bytes, key = sessionKey()) {
+  const iv         = crypto.getRandomValues(new Uint8Array(12))
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes))
+  const combined   = new Uint8Array(12 + ciphertext.byteLength)
+  combined.set(iv, 0)
+  combined.set(ciphertext, 12)
+  return combined
+}
+
+/** Reverse of encryptBytes. */
+export async function decryptBytes(combined, key = sessionKey()) {
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: combined.subarray(0, 12) }, key, combined.subarray(12))
+  return new Uint8Array(plain)
 }
 
 function sessionKey() {
