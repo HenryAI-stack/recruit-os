@@ -32,3 +32,8 @@ export async function logout() {
 export function onAuth(callback) {
   return onAuthStateChanged(auth, callback)
 }
+
+/** Firebase ID token of the signed-in user (refreshed automatically), for the AI proxy. */
+export async function getIdToken() {
+  return auth.currentUser ? auth.currentUser.getIdToken() : null
+}

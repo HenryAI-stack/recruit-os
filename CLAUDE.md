@@ -24,7 +24,7 @@ Browser (React SPA)
 - **Auth is a single-user allowlist**, not multi-tenant. `src/lib/auth.js` signs the user out immediately if their Google email doesn't match `VITE_ALLOWED_EMAIL`. Don't build multi-user assumptions into new features unless asked.
 - **Client-side encryption only, passphrase-based.** After Google sign-in, `src/views/UnlockPage.jsx` asks for a passphrase. `src/lib/crypto.js` derives the AES-256-GCM data key from it via PBKDF2 (600k iterations, fixed salt `'recruit-os-v2-data'` so every device gets the same key). `data/meta.enc` in the data repo verifies the passphrase. Encryption/decryption happens in the browser before anything touches the GitHub API.
 - **No secrets in the build; keys in a central vault.** The GitHub token and OpenRouter key are stored centrally in `public/vault.json` of the app repo (served by Pages), encrypted with a key derived from the passphrase (PBKDF2-SHA256, 2M iterations, random salt; `src/lib/vault.js`). The app commits that file itself via the Contents API, so the token needs Contents read/write on **both** the data repo and the app repo. Any device needs only Google login + passphrase. At runtime the keys live only in memory (`session.js`). A per-device `localStorage` vault from the previous version is moved to the central vault on first unlock. Never reintroduce a `VITE_*` variable for a secret: the app repo and Pages site are public.
-- **Legacy v1 data** (key from the old `VITE_ENCRYPTION_SECRET`, salt `'recruit-os-v1'`, 100k iterations) is re-encrypted once by `migrateLegacy()` during first setup; `VITE_LEGACY_ENCRYPTION_SECRET` is only built in until that is done.
+- **Legacy v1 data** (key from the old `VITE_ENCRYPTION_SECRET`, salt `'recruit-os-v1'`, 100k iterations) is re-encrypted once by `migrateLegacy()` during first setup (done for the live data in Dec 2026).
 
 ### Security model (be aware, don't "fix" silently)
 
@@ -35,7 +35,7 @@ The app repo and the GitHub Pages site are **public**, so anything Vite inlines 
 - React 18 + Vite 5 (no TypeScript, no React Router — views are switched via `useState` in `src/App.jsx`)
 - Firebase Auth (`firebase` SDK) — Google Sign-In only
 - `pdfjs-dist` + `mammoth` — client-side PDF/DOCX text extraction from uploaded resumes
-- AI features (resume field extraction, interview questions, text improvement) call out via `src/lib/ai.js`, backed by OpenRouter (key entered at unlock, see `session.js`)
+- AI features (resume field extraction, interview questions, text improvement) call out via `src/lib/ai.js`. With `VITE_AI_PROXY_URL` (set in `deploy.yml`) they go through the **AI proxy shared with PeopleOS** (Vercel function in `HenryAI-stack/people-os` → `ai-proxy/`, holds the OpenRouter key, verifies the Firebase ID token + allowed email; its `FIREBASE_PROJECT_ID` lists both apps' Firebase projects). Reason: the company network blocks `openrouter.ai`. The proxy forwards only `model`/`max_tokens`/`messages`/`reasoning` (no `response_format`). Without a proxy URL, calls go to OpenRouter directly with the key from the vault.
 - Plain CSS (`src/index.css`, utility-style classes like `.btn`, `.field`, `.table`, `.badge`) + inline styles in components — no CSS framework
 - i18n: hand-rolled DE/EN dictionary in `src/lib/i18n.jsx` via a `useT()` hook; German is the primary/default language, English is the secondary
 
@@ -72,7 +72,7 @@ Collections are arrays of plain objects, each with `id` (`crypto.randomUUID()`),
 
 Required at build time (GitHub Actions secrets → injected as `VITE_*`), all non-secret:
 
-`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_GITHUB_OWNER`, `VITE_GITHUB_REPO` (the **data** repo name), `VITE_ALLOWED_EMAIL`. Temporarily `VITE_LEGACY_ENCRYPTION_SECRET` (mapped from the old `VITE_ENCRYPTION_SECRET` secret in `deploy.yml`) until the one-time migration has run.
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_GITHUB_OWNER`, `VITE_GITHUB_REPO` (the **data** repo name), `VITE_ALLOWED_EMAIL`, plus `VITE_AI_PROXY_URL` (hardcoded in `deploy.yml`, not a secret). The one-time v1 migration is done; `VITE_LEGACY_ENCRYPTION_SECRET` is no longer built in (the setup screen asks for the old secret if ever needed).
 
 The GitHub token (fine-grained, Contents read/write on the data repo and the app repo), the OpenRouter key and the passphrase are entered in the app, never in env vars.
 
