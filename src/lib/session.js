@@ -1,9 +1,9 @@
 // src/lib/session.js
 // Holds the unlocked secrets in memory only: GitHub token, OpenRouter key, data key.
 //
-// Nothing secret is built into the (public) app bundle. On each device the user enters
-// the GitHub token and OpenRouter key once; they are kept in localStorage, encrypted
-// with the passphrase-derived key ("vault"). After a reload the passphrase unlocks them.
+// Nothing secret is built into the (public) app bundle. The keys come from the central,
+// passphrase-encrypted vault (vault.js). The localStorage vault below is only read to
+// move keys from devices set up with the previous version into the central vault.
 
 const VAULT_KEY = 'recruit-os-vault'
 
@@ -22,5 +22,4 @@ export function readVault() {
     return v?.v === 2 && typeof v.blob === 'string' ? v : null
   } catch { return null }
 }
-export function writeVault(blob) { localStorage.setItem(VAULT_KEY, JSON.stringify({ v: 2, blob })) }
 export function clearVault()     { localStorage.removeItem(VAULT_KEY) }

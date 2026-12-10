@@ -23,12 +23,12 @@ Browser (React SPA)
 - **No database.** Every "collection" (`jobs`, `candidates`, `interviews`, `archives`, `notes`) is a single encrypted JSON file (`<name>.enc`) in the data repo, read/written wholesale via the GitHub Contents API (`src/lib/github-storage.js`). There's no partial update — `saveCollection` overwrites the whole file each time.
 - **Auth is a single-user allowlist**, not multi-tenant. `src/lib/auth.js` signs the user out immediately if their Google email doesn't match `VITE_ALLOWED_EMAIL`. Don't build multi-user assumptions into new features unless asked.
 - **Client-side encryption only, passphrase-based.** After Google sign-in, `src/views/UnlockPage.jsx` asks for a passphrase. `src/lib/crypto.js` derives the AES-256-GCM data key from it via PBKDF2 (600k iterations, fixed salt `'recruit-os-v2-data'` so every device gets the same key). `data/meta.enc` in the data repo verifies the passphrase. Encryption/decryption happens in the browser before anything touches the GitHub API.
-- **No secrets in the build.** The GitHub token and OpenRouter key are entered in the app and kept per device in `localStorage` (`recruit-os-vault`), encrypted with the data key (`src/lib/session.js`, `src/lib/unlock.js`). At runtime they live only in memory (`session.js`). Never reintroduce a `VITE_*` variable for a secret: the app repo and Pages site are public.
+- **No secrets in the build; keys in a central vault.** The GitHub token and OpenRouter key are stored centrally in `public/vault.json` of the app repo (served by Pages), encrypted with a key derived from the passphrase (PBKDF2-SHA256, 2M iterations, random salt; `src/lib/vault.js`). The app commits that file itself via the Contents API, so the token needs Contents read/write on **both** the data repo and the app repo. Any device needs only Google login + passphrase. At runtime the keys live only in memory (`session.js`). A per-device `localStorage` vault from the previous version is moved to the central vault on first unlock. Never reintroduce a `VITE_*` variable for a secret: the app repo and Pages site are public.
 - **Legacy v1 data** (key from the old `VITE_ENCRYPTION_SECRET`, salt `'recruit-os-v1'`, 100k iterations) is re-encrypted once by `migrateLegacy()` during first setup; `VITE_LEGACY_ENCRYPTION_SECRET` is only built in until that is done.
 
 ### Security model (be aware, don't "fix" silently)
 
-The app repo and the GitHub Pages site are **public**, so anything Vite inlines (`VITE_*`) is readable by anyone. Only non-secret config may be built in (Firebase web config, data repo owner/name, allowed email). The Google allowlist only gates the UI; real protection comes from the passphrase (data + stored keys) and the data repo being private. `loadCollection` throws on any error except 404: falling back to `[]` would let the next save overwrite real data.
+The app repo and the GitHub Pages site are **public**, so anything Vite inlines (`VITE_*`) is readable by anyone. Only non-secret config may be built in (Firebase web config, data repo owner/name, allowed email). The Google allowlist only gates the UI; real protection comes from the passphrase (data + the public, encrypted `vault.json`) and the data repo being private. Because `vault.json` is public, the passphrase must be long (min. 16 chars enforced at setup) — offline guessing is the main attack. `loadCollection` throws on any error except 404: falling back to `[]` would let the next save overwrite real data.
 
 ## Tech stack
 
@@ -46,7 +46,8 @@ The app repo and the GitHub Pages site are **public**, so anything Vite inlines 
 | `src/App.jsx` | App shell: auth gate, collection loading, view routing, persist helpers |
 | `src/lib/auth.js` | Firebase init + Google login + `VITE_ALLOWED_EMAIL` allowlist check |
 | `src/lib/crypto.js` | AES-256-GCM encrypt/decrypt (PBKDF2 key derivation from the passphrase) |
-| `src/lib/session.js` | In-memory unlocked secrets + per-device encrypted vault in localStorage |
+| `src/lib/session.js` | In-memory unlocked secrets (+ reading the old per-device vault for migration) |
+| `src/lib/vault.js` | Central passphrase-encrypted key vault (`public/vault.json`): fetch, open, seal, publish |
 | `src/lib/unlock.js` | Passphrase unlock, first-time setup, one-time v1→v2 re-encryption |
 | `src/lib/github-api.js` | Shared GitHub Contents API client (token from session) |
 | `src/lib/github-storage.js` | CRUD for `jobs`/`candidates`/`interviews`/`archives`/`notes` via GitHub Contents API |
@@ -73,7 +74,7 @@ Required at build time (GitHub Actions secrets → injected as `VITE_*`), all no
 
 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_GITHUB_OWNER`, `VITE_GITHUB_REPO` (the **data** repo name), `VITE_ALLOWED_EMAIL`. Temporarily `VITE_LEGACY_ENCRYPTION_SECRET` (mapped from the old `VITE_ENCRYPTION_SECRET` secret in `deploy.yml`) until the one-time migration has run.
 
-The GitHub token (fine-grained, Contents read/write on the data repo only), the OpenRouter key and the passphrase are entered in the app, never in env vars.
+The GitHub token (fine-grained, Contents read/write on the data repo and the app repo), the OpenRouter key and the passphrase are entered in the app, never in env vars.
 
 For local dev, put these in a `.env.local` (gitignored).
 
