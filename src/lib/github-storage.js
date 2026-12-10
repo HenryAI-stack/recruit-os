@@ -17,10 +17,16 @@ const HEADERS = {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
+// Name the service in network errors — the browser only says "Failed to fetch"
+async function ghFetch(url, opts) {
+  try { return await fetch(url, opts) }
+  catch (e) { console.error('[github-storage] GitHub request failed:', url, e); throw new Error(`GitHub: ${e?.message || 'network error'}`) }
+}
+
 // cache:'no-store' — GitHub API responses are browser-cached for 60 s. Without it,
 // two saves within a minute read a stale sha and the second PUT fails with 409.
 async function getFile(filename) {
-  const res = await fetch(`${BASE}/${filename}`, {
+  const res = await ghFetch(`${BASE}/${filename}`, {
     headers: { ...HEADERS, Accept: 'application/vnd.github.object+json' },
     cache: 'no-store',
   })
@@ -32,7 +38,7 @@ async function getFile(filename) {
     return { content: atob(json.content.replace(/\n/g, '')), sha: json.sha }
   }
   // Files > 1 MB (e.g. candidates.enc with many photos) need the raw media type
-  const rawRes = await fetch(`${BASE}/${filename}`, {
+  const rawRes = await ghFetch(`${BASE}/${filename}`, {
     headers: { ...HEADERS, Accept: 'application/vnd.github.raw+json' },
     cache: 'no-store',
   })
@@ -46,7 +52,7 @@ async function putFile(filename, encryptedContent, sha) {
     content: btoa(encryptedContent),
     ...(sha ? { sha } : {}),
   }
-  const res = await fetch(`${BASE}/${filename}`, {
+  const res = await ghFetch(`${BASE}/${filename}`, {
     method: 'PUT',
     headers: HEADERS,
     body: JSON.stringify(body),

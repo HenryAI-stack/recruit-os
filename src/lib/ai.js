@@ -6,17 +6,33 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 // ── Transport ─────────────────────────────────────────────────────────────────
 
+const TIMEOUT_MS = 90000   // free models can hang; give up and let the caller retry
+
 async function request(body) {
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${KEY}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': window.location.origin,
-      'X-Title': 'RecruitOS',
-    },
-    body: JSON.stringify({ model: MODEL, ...body }),
-  })
+  const ctrl  = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  let res
+  try {
+    res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${KEY}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': window.location.origin,
+        'X-Title': 'RecruitOS',
+      },
+      body: JSON.stringify({ model: MODEL, ...body }),
+      signal: ctrl.signal,
+    })
+  } catch (e) {
+    // Network/CORS failure or timeout — the browser only says "Failed to fetch"
+    console.error('[ai.js] OpenRouter request failed before a response arrived:', e)
+    const err = new Error(e?.name === 'AbortError'
+      ? `OpenRouter: no answer after ${TIMEOUT_MS / 1000} s`
+      : `OpenRouter: ${e?.message || 'network error'}`)
+    err.network = true
+    throw err
+  } finally { clearTimeout(timer) }
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
     let detail = ''
@@ -228,15 +244,13 @@ Rules: leave unknown fields as "". phone = landline or the only phone number, mo
   ]
 
   // The free router picks a random model per call, so a bad answer is worth one or two retries.
-  let jsonMode  = true      // ask for JSON mode; dropped if the router can't serve it
+  let jsonMode  = true      // ask for JSON mode; dropped if the router can't serve it or the call fails
   let lastError = null
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const data = await request({
-        messages,
-        temperature: 0,
-        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-      })
+      const data = await request(jsonMode
+        ? { messages, temperature: 0, response_format: { type: 'json_object' } }
+        : { messages })                                     // same shape as the other AI calls
       const msg    = data?.choices?.[0]?.message
       const result = parseCandidateReply(messageText(data))
                   || (typeof msg?.reasoning === 'string' ? parseCandidateReply(msg.reasoning) : null)
@@ -245,7 +259,7 @@ Rules: leave unknown fields as "". phone = landline or the only phone number, mo
       lastError = new Error(lang === 'de' ? 'KI-Antwort enthielt keine verwertbaren Daten' : 'AI response contained no usable data')
     } catch (e) {
       lastError = e
-      if (jsonMode && [400, 404, 422].includes(e.status)) { jsonMode = false; attempt--; continue }
+      if (jsonMode && (e.network || [400, 404, 422].includes(e.status))) { jsonMode = false; attempt--; continue }
       if ([401, 402, 403].includes(e.status)) throw e        // key / credit problems: retrying won't help
       await sleep(1500 * attempt)                             // 429, 5xx, network
     }

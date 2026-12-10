@@ -14,12 +14,18 @@ const HEADERS = {
 }
 
 // ── GitHub helpers ────────────────────────────────────────────────────────────
+// Name the service in network errors — the browser only says "Failed to fetch"
+async function ghFetch(url, opts) {
+  try { return await fetch(url, opts) }
+  catch (e) { console.error('[resume.js] GitHub request failed:', url, e); throw new Error(`GitHub: ${e?.message || 'network error'}`) }
+}
+
 // cache:'no-store' — the GitHub API is browser-cached for 60 s, which otherwise
 // returns the previous CV (and a stale sha → 409) right after an upload/replace.
 
 /** File metadata (sha + inline content for files ≤ 1 MB). */
 async function ghMeta(path) {
-  const res = await fetch(`${BASE}/${path}`, {
+  const res = await ghFetch(`${BASE}/${path}`, {
     headers: { ...HEADERS, Accept: 'application/vnd.github.object+json' },
     cache: 'no-store',
   })
@@ -36,7 +42,7 @@ async function ghGet(path) {
   }
   // Files > 1 MB (CVs over ~550 KB once encrypted) come back without content
   // from the JSON API — download them via the raw media type instead.
-  const res = await fetch(`${BASE}/${path}`, {
+  const res = await ghFetch(`${BASE}/${path}`, {
     headers: { ...HEADERS, Accept: 'application/vnd.github.raw+json' },
     cache: 'no-store',
   })
@@ -45,7 +51,7 @@ async function ghGet(path) {
 }
 
 async function ghPut(path, content, sha) {
-  const res = await fetch(`${BASE}/${path}`, {
+  const res = await ghFetch(`${BASE}/${path}`, {
     method: 'PUT',
     headers: HEADERS,
     body: JSON.stringify({ message: `resume ${path}`, content: btoa(content), ...(sha ? { sha } : {}) }),
@@ -54,7 +60,7 @@ async function ghPut(path, content, sha) {
 }
 
 async function ghDelete(path, sha) {
-  const res = await fetch(`${BASE}/${path}`, {
+  const res = await ghFetch(`${BASE}/${path}`, {
     method: 'DELETE',
     headers: HEADERS,
     body: JSON.stringify({ message: `delete resume ${path}`, sha }),
