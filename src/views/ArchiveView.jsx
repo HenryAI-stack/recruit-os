@@ -1,6 +1,7 @@
 // src/views/ArchiveView.jsx
 import { useState } from 'react'
 import Badge    from '../components/Badge.jsx'
+import LocationFlag from '../components/LocationFlag.jsx'
 import Icon     from '../components/Icon.jsx'
 import { useT } from '../lib/i18n.jsx'
 
@@ -56,7 +57,7 @@ export default function ArchiveView({ archives, onRestore }) {
               </div>
               <div style={{ display:'flex', gap:14, fontSize:12, color:'#888' }}>
                 <span><Icon name="building" size={11} color="#ccc" style={{ marginRight:4 }} />{job.dept}</span>
-                <span><Icon name="target"   size={11} color="#ccc" style={{ marginRight:4 }} />{job.location}</span>
+                <span><Icon name="target"   size={11} color="#ccc" style={{ marginRight:4 }} />{job.location}<LocationFlag location={job.location} height={12} style={{ marginLeft:4 }} /></span>
                 <span style={{ color:'#ccc' }}>{ta.archivedOn} {entry.archivedAt}</span>
               </div>
               <p style={{ fontSize:12, color:'#aaa', marginTop:4 }}>{candidates.length} {ta.candidates} · {interviews.length} {ta.interviews}</p>
@@ -164,7 +165,7 @@ export default function ArchiveView({ archives, onRestore }) {
                 <span style={{ fontSize:14,fontWeight:700 }}>{a.job.title}</span>
                 <span style={{ fontSize:10,padding:'2px 8px',borderRadius:100,background:'#F7F7F5',color:'#888',fontWeight:600 }}>📦 {ta.archived}</span>
               </div>
-              <p style={{ fontSize:12,color:'#aaa' }}>{a.job.dept} · {a.job.location}</p>
+              <p style={{ fontSize:12,color:'#aaa',display:'flex',alignItems:'center',gap:4 }}>{a.job.dept} · {a.job.location}<LocationFlag location={a.job.location} /></p>
               <p style={{ fontSize:11,color:'#ccc',marginTop:4 }}>{ta.archivedOn} {a.archivedAt}</p>
             </div>
             <div style={{ display:'flex', gap:10, flexShrink:0 }}>
