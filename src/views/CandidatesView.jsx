@@ -11,6 +11,12 @@ import { improveText, generateInterviewQuestions, extractCandidateInfo, CANDIDAT
 import { saveResume, extractText } from '../lib/resume.js'
 
 const STATUSES   = ['Eingegangen','Erstgespräch','Technisches Gespräch','Ausgewählt','Abgelehnt']
+// Today as YYYY-MM-DD in the browser's local time zone (toISOString would give the UTC date)
+function localToday() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+}
+
 const EMPTY = { firstName:'',lastName:'',email:'',phone:'',mobile:'',address:'',birthday:'',jobId:'',status:'Eingegangen',notes:'',appliedAt:'',hasResume:false,resumeName:null }
 const AV_COLORS  = [['#EBF4FF','#1A56DB'],['#ECFDF5','#065F46'],['#FEF3C7','#92400E'],['#F0EEFF','#4C1D95'],['#FEF2F2','#991B1B']]
 const ivEmpty = (displayName='') => ({ type:'Erstgespräch', scheduledAt:'', interviewer:displayName, ivStatus:'planned', done:false, feedback:'', rating:0 })
@@ -714,7 +720,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
           <h1 className="page-title">{tca.title}</h1>
           <p className="page-sub">{tca.subtitle.replace('{n}',candidates.length)}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => { setForm({ ...EMPTY, jobId: filterJob!=='all' ? filterJob : (jobs.length===1 ? jobs[0].id : '') }); setEditCand(false); resetCvImport(); setShowForm(v=>!v) }}>
+        <button className="btn btn-primary" onClick={() => { setForm({ ...EMPTY, appliedAt: localToday(), jobId: filterJob!=='all' ? filterJob : (jobs.length===1 ? jobs[0].id : '') }); setEditCand(false); resetCvImport(); setShowForm(v=>!v) }}>
           <Icon name="plus" size={14} color="#fff" />{tca.newCandidate}
         </button>
       </div>
