@@ -73,6 +73,9 @@ function Field({ label,value,onChange,placeholder,multiline,select,type }) {
       <label>{label}</label>
       {select
         ? <select value={value} onChange={e=>onChange(e.target.value)}>
+            {/* With a placeholder, an empty value shows as such instead of the browser
+                displaying the first option while the state is still '' */}
+            {placeholder !== undefined && <option value="">{placeholder}</option>}
             {select.map(o=>typeof o==='string'?<option key={o} value={o}>{o}</option>:<option key={o.v} value={o.v}>{o.l}</option>)}
           </select>
         : multiline
@@ -462,7 +465,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
       <Field label={lang==='de'?'Adresse':'Address'} value={form.address||''} onChange={v=>F('address',v)} placeholder={lang==='de'?'Straße, PLZ Ort':'Street, ZIP City'} />
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
         <DateField label={tca.appliedAt} value={form.appliedAt} onChange={v=>F('appliedAt',v)} />
-        <Field label={tca.job}   value={form.jobId}  onChange={v=>F('jobId',v)}  select={jobs.map(j=>({v:j.id,l:j.location?`${j.title} (${j.location})`:j.title}))} />
+        <Field label={tca.job}   value={form.jobId||''}  onChange={v=>F('jobId',v)}  placeholder={tca.selectJob}  select={jobs.map(j=>({v:j.id,l:j.location?`${j.title} (${j.location})`:j.title}))} />
       </div>
       <Field label={tca.status} value={form.status} onChange={v=>F('status',v)} select={STATUSES.map(s=>({v:s,l:STATUS_DISPLAY[s]||s}))} />
 
@@ -610,6 +613,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
               </div>
             </div>
 
+            {!jobs.find(j=>j.id===candidate.jobId) && <p style={{ marginTop:8, fontSize:11, color:'#B45309' }}>{tca.noJobLinked}</p>}
             {questionsError && <p style={{ marginTop:8, fontSize:11, color:'#EF4444' }}>{questionsError}</p>}
 
             {(questions || (existingQuestions && questions)) && (
@@ -709,7 +713,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
           <h1 className="page-title">{tca.title}</h1>
           <p className="page-sub">{tca.subtitle.replace('{n}',candidates.length)}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => { setForm(EMPTY); setEditCand(false); resetCvImport(); setShowForm(v=>!v) }}>
+        <button className="btn btn-primary" onClick={() => { setForm({ ...EMPTY, jobId: filterJob!=='all' ? filterJob : (jobs.length===1 ? jobs[0].id : '') }); setEditCand(false); resetCvImport(); setShowForm(v=>!v) }}>
           <Icon name="plus" size={14} color="#fff" />{tca.newCandidate}
         </button>
       </div>
