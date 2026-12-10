@@ -1,6 +1,7 @@
 // src/views/JobsView.jsx
 import { useState, useEffect } from 'react'
 import Badge       from '../components/Badge.jsx'
+import ExportModal from '../components/ExportModal.jsx'
 import Icon        from '../components/Icon.jsx'
 import LocationFlag from '../components/LocationFlag.jsx'
 import { useT }    from '../lib/i18n.jsx'
@@ -48,7 +49,7 @@ function countInterviewStage(candidateList, interviews) {
 
 const EMPTY = { title:'', dept:'', location:'', desc:'', links:[], isOpen:true }
 
-export default function JobsView({ jobs, candidates, interviews, persistJobs, onArchive, onSelectCandidate, returnToJobId, onReturnConsumed }) {
+export default function JobsView({ jobs, candidates, interviews, persistJobs, onArchive, onSelectCandidate, returnToJobId, onReturnConsumed, onOpenSettings }) {
   const { t, lang, TYPE_DISPLAY } = useT()
   const tj = t.jobs; const tc = t.common
 
@@ -62,6 +63,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
   const [expandedDesc,      setExpandedDesc]      = useState(new Set())
   const [showMoreCandidates,setShowMoreCandidates]= useState(false)
   const [detailDescExpanded,setDetailDescExpanded]= useState(false)
+  const [exportJob,         setExportJob]         = useState(null)
 
   // Restore job detail when returning from a candidate opened via this view
   useEffect(() => {
@@ -136,6 +138,11 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
           <Icon name="arrowLeft" size={14} />{tc.back}
         </button>
         {showForm && editMode && renderJobForm(tj.editTitle)}
+        {exportJob && (
+          <ExportModal job={exportJob} candidates={candidates} interviews={interviews}
+            onClose={() => setExportJob(null)}
+            onOpenSettings={() => { setExportJob(null); onOpenSettings?.() }} />
+        )}
         {!editMode && (
           <div className="card" style={{ marginBottom:18 }}>
             <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:12, flexWrap:'wrap' }}>
@@ -155,6 +162,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
               <div style={{ display:'flex', gap:7, flexWrap:'wrap' }}>
                 <button className="btn btn-sm" onClick={startEdit}><Icon name="edit" size={13} />{tc.edit}</button>
                 <button className="btn btn-sm" onClick={() => toggleOpen(job.id)}>{job.isOpen ? tj.close : tj.reopen}</button>
+                <button className="btn btn-sm" onClick={() => setExportJob(job)} disabled={!jobCands.length} title={tj.exportTitle}><Icon name="upload" size={13} />{tj.exportSp}</button>
                 {!job.isOpen && onArchive && (
                   <button className="btn btn-sm btn-danger" onClick={() => {
                     if (window.confirm(tj.confirmArchive.replace('{title}',job.title))) { onArchive(job.id); setSelected(null) }

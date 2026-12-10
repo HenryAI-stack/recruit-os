@@ -13,6 +13,7 @@ import CandidatesView from './views/CandidatesView.jsx'
 import InterviewsView from './views/InterviewsView.jsx'
 import ArchiveView    from './views/ArchiveView.jsx'
 import NotesView      from './views/NotesView.jsx'
+import SettingsView   from './views/SettingsView.jsx'
 import Sidebar        from './components/Sidebar.jsx'
 
 export default function App() {
@@ -161,11 +162,12 @@ export default function App() {
       <Sidebar view={view} onNavigate={setView} user={user} onLogout={handleLogout} />
       <main style={{ flex:1, overflowY:'auto', padding:'28px 32px', background:'#f5f5f4' }}>
         {view === 'dashboard'  && <Dashboard     {...shared} onNavigate={setView} onSelectCandidate={goToCandidate} />}
-        {view === 'jobs'       && <JobsView       {...shared} onArchive={handleArchive} onSelectCandidate={goToCandidate} returnToJobId={returnToJobId} onReturnConsumed={() => setReturnToJobId(null)} />}
+        {view === 'jobs'       && <JobsView       {...shared} onArchive={handleArchive} onSelectCandidate={goToCandidate} returnToJobId={returnToJobId} onReturnConsumed={() => setReturnToJobId(null)} onOpenSettings={() => setView('settings')} />}
         {view === 'candidates' && <CandidatesView {...shared} user={user} openCandidateId={openCandidateId} onCandidateOpened={() => setOpenCandidateId(null)} fromView={fromView} fromJobId={fromJobId} onBack={(v, jid) => { setFromView(null); setFromJobId(null); if (jid) setReturnToJobId(jid); setView(v || 'candidates') }} />}
         {view === 'interviews' && <InterviewsView {...shared} onSelectCandidate={goToCandidate} />}
         {view === 'archive'    && <ArchiveView    archives={archives} onRestore={handleRestore} />}
         {view === 'notes'      && <NotesView      notes={notesText} persistNotes={persistNotes} />}
+        {view === 'settings'   && <SettingsView />}
       </main>
     </div>
   )
