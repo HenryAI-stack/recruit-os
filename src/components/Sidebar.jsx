@@ -22,6 +22,7 @@ export default function Sidebar({ view, onNavigate, user, onLogout }) {
     { view: 'interviews', label: t.nav.interviews,  icon: 'calendar'   },
     { view: 'notes',      label: lang==='de'?'Notizen':'Notes', icon: 'edit' },
     { view: 'archive',    label: t.nav.archive,     icon: 'archive'    },
+    { view: 'settings',   label: t.nav.settings,    icon: 'settings'   },
   ]
 
   const W = collapsed ? 68 : 224

@@ -7,6 +7,7 @@ import { getIdToken } from './auth.js'
 // Firebase sign-in token + allowed email. Without a proxy URL, calls go to OpenRouter directly
 // with the key from the vault.
 const PROXY_URL      = (import.meta.env.VITE_AI_PROXY_URL || '').trim()
+export const AI_PROXY_URL = PROXY_URL
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 const ENDPOINT       = PROXY_URL || OPENROUTER_URL
 const SERVICE        = PROXY_URL ? `AI-Proxy (${new URL(PROXY_URL).host})` : 'OpenRouter'

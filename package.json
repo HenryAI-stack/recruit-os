@@ -8,11 +8,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "docx": "^9.16.2",
     "firebase": "^10.7.0",
+    "mammoth": "^1.7.2",
     "pdfjs-dist": "^4.4.168",
-    "mammoth": "^1.7.2"
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.2.0",

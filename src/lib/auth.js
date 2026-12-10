@@ -37,3 +37,11 @@ export function onAuth(callback) {
 export async function getIdToken() {
   return auth.currentUser ? auth.currentUser.getIdToken() : null
 }
+
+export function getCurrentUser() { return auth.currentUser }
+
+/** Forces a fresh ID token from Google (health check: proves the connection). */
+export async function refreshIdToken() {
+  if (!auth.currentUser) throw new Error('not signed in')
+  return auth.currentUser.getIdToken(true)
+}

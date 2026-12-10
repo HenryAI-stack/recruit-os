@@ -54,11 +54,21 @@ The app repo and the GitHub Pages site are **public**, so anything Vite inlines 
 | `src/lib/resume.js` | Encrypted resume upload/download/delete + PDF/DOCX text extraction |
 | `src/lib/ai.js` | OpenRouter-backed AI helpers (extraction, question generation, text improvement) |
 | `src/lib/i18n.jsx` | DE/EN translation dictionary + `useT()` hook |
-| `src/views/*.jsx` | `Dashboard`, `JobsView`, `CandidatesView`, `InterviewsView`, `ArchiveView`, `NotesView`, `LoginPage` |
+| `src/lib/appSettings.js` | Encrypted cross-device settings in `data/settings.enc` (Graph token, export target) |
+| `src/lib/msgraph.js` | Microsoft Graph: pasted Graph Explorer token (JWT info, scopes, expiry), OneDrive/SharePoint target resolution, uploads |
+| `src/lib/jobExport.js` | Per-job "Export for Copilot": Word file (`docx`, lazy-loaded) + decrypted CVs → `<folder>/<Job (Location)>/` and `CV/` |
+| `src/lib/healthChecks.js` | Settings → Connections: live checks for Firebase, data repo, vault, AI proxy, Graph token, export target |
+| `src/views/*.jsx` | `Dashboard`, `JobsView`, `CandidatesView`, `InterviewsView`, `ArchiveView`, `NotesView`, `SettingsView`, `LoginPage` |
 | `src/components/*.jsx` | Reusable UI: `Sidebar`, `Icon`, `Badge`, `PhotoUpload`, `DateField`, `ResumeUpload` |
 | `vite.config.js` | Sets Vite `base` — **must match the app repo name** for GitHub Pages routing to work |
 | `.github/workflows/deploy.yml` | CI: build with injected secrets → deploy to GitHub Pages on push to `main` |
 | `INSTALLATION.md` | German step-by-step setup guide (Firebase, PAT, secrets, Pages) — the source of truth for setup order |
+
+## Microsoft Graph / export
+
+- The Graph Explorer token (~1 h lifetime) and the export target live in `data/settings.enc` (data key), **not** in `vault.json`: an hourly token change would otherwise be a commit to the public app repo plus a Pages redeploy. `vault.json` keeps only the keys needed before the data can be read.
+- Default export target: the user's OneDrive (`/me/drive`), folder `Documents/Recruitment` (needs `Files.ReadWrite`). A SharePoint site (+ optional library) can be chosen instead (needs `Sites.ReadWrite.All`).
+- Export replaces existing files (OneDrive/SharePoint keep versions). Files > 4 MB use an upload session.
 
 ## Data model
 

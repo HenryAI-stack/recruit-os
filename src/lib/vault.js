@@ -8,9 +8,9 @@
 import { deriveKey, encryptWith, decryptWith } from './crypto.js'
 
 export const VAULT_ITERATIONS = 2000000
-const OWNER    = import.meta.env.VITE_GITHUB_OWNER
+export const OWNER    = import.meta.env.VITE_GITHUB_OWNER
 // App repo name from the Pages base path ("/recruit-os/" → "recruit-os")
-const APP_REPO = (import.meta.env.BASE_URL || '/').split('/').filter(Boolean)[0] || ''
+export const APP_REPO = (import.meta.env.BASE_URL || '/').split('/').filter(Boolean)[0] || ''
 const VAULT_PATH = 'public/vault.json'
 const VAULT_URL  = `${import.meta.env.BASE_URL || '/'}vault.json`
 
