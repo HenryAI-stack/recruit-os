@@ -122,3 +122,112 @@ h3 { font-size: 14px; font-weight: 600; }
 
 /* ── Divider ─────────────────────────────────────────────────────── */
 .divider { height: 1px; background: #EBEBEA; margin: 18px 0; }
+
+/* ── World Clock (sidebar) — same widget as PeopleOS ─────────────────
+   Charcoal panel (matches the logo tile) so it stands out from the white nav.
+   Colour variables are scoped to the panel only. */
+.world-clock {
+  --wc-bg: #2f2f2f;
+  --wc-border: #4a4a48;
+  --wc-text: #ffffff;
+  --wc-dim: #e4e4e0;
+  --wc-faint: #a9a9a4;
+  --wc-accent: #ffc49a;
+  background: linear-gradient(135deg, #1A1A1A 0%, #3a3a3a 100%);
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+  flex-shrink: 0;
+  margin: 0 10px 10px;
+  padding: 6px 6px 5px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+}
+.world-clock-title-btn {
+  display: flex; align-items: center; gap: 5px; width: 100%;
+  margin-bottom: 3px; padding: 3px 4px; background: none; border: none; border-radius: 6px;
+  cursor: pointer; font-family: inherit; font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .06em; color: var(--wc-faint);
+  transition: background .15s, color .15s;
+}
+.world-clock-title-btn:hover { background: rgba(255,196,154,.16); color: var(--wc-accent); }
+.world-clock-map-icon { margin-left: auto; display: flex; }
+.wc-row { display: flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 6px; cursor: default; }
+.wc-row:hover { background: rgba(255,255,255,.07); }
+.wc-flag { width: 16px; height: 12px; object-fit: cover; border-radius: 2px; flex-shrink: 0; }
+.wc-city { font-size: 11.5px; color: var(--wc-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-offset { font-size: 9.5px; color: var(--wc-faint); background: var(--wc-bg); border: 1px solid var(--wc-border); border-radius: 3px; padding: 0 3px; flex-shrink: 0; line-height: 1.4; }
+.wc-time { margin-left: auto; flex-shrink: 0; display: flex; align-items: baseline; gap: 3px; font-size: 13px; font-weight: 700; color: var(--wc-text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.wc-day { font-size: 9px; font-weight: 600; color: var(--wc-accent); letter-spacing: 0; }
+
+/* Collapsed sidebar: globe + Warsaw time, opens the world map */
+.world-clock-mini {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%;
+  padding: 6px 0 5px; border: 1px solid #2a2a2a; border-radius: 8px; cursor: pointer;
+  background: linear-gradient(135deg, #1A1A1A 0%, #3a3a3a 100%); color: #e4e4e0;
+  font-family: inherit; transition: color .15s;
+}
+.world-clock-mini:hover { color: #ffc49a; }
+.world-clock-mini-time { font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
+
+/* ── World Map modal ─────────────────────────────────────────────── */
+.world-map-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(26,26,26,.45);
+}
+.world-map-modal {
+  background: #fff; border: 1px solid #EBEBEA; border-radius: 14px; padding: 20px;
+  width: 100%; max-width: 1180px; max-height: 92vh; overflow-y: auto;
+  box-shadow: 0 12px 48px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 12px;
+}
+.world-map-header { display: flex; align-items: center; justify-content: space-between; }
+.world-map-header h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: -.3px; }
+.world-map-close {
+  background: #fff; border: 1px solid #EBEBEA; border-radius: 8px; width: 30px; height: 30px;
+  color: #888; cursor: pointer; font-size: 13px; font-family: inherit; transition: background .15s, color .15s;
+}
+.world-map-close:hover { background: #F0F0EE; color: #1A1A1A; }
+.world-map-body { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+.world-map-canvas-wrap { position: relative; flex: 1 1 auto; min-width: 0; aspect-ratio: 2 / 1; }
+.world-map-canvas { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; border: 1px solid #EBEBEA; background: #0a1420; }
+.world-map-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.world-map-pins { position: absolute; inset: 0; pointer-events: none; }
+.sun-marker {
+  position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: radial-gradient(circle, #fff6d6 0%, #ffd25c 55%, rgba(255,210,92,0) 75%);
+  box-shadow: 0 0 10px 3px rgba(255,210,92,.65); pointer-events: none;
+}
+.world-map-clocks {
+  flex: 0 0 270px; width: 270px; background: #F7F7F5; border: 1px solid #EBEBEA;
+  border-radius: 10px; padding: 12px; align-self: stretch;
+}
+.world-map-clocks-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #999; margin-bottom: 10px; }
+.world-map-clocks table { width: 100%; border-collapse: collapse; }
+.world-map-clocks th { text-align: left; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #aaa; padding-bottom: 6px; border-bottom: 1px solid #E4E4E0; white-space: nowrap; }
+.world-map-clocks th:last-child, .world-map-clocks td:last-child { text-align: right; padding-left: 8px; }
+.world-map-clocks td { padding: 8px 0; border-bottom: 1px solid #E4E4E0; font-size: 12px; color: #555; vertical-align: middle; white-space: nowrap; }
+.world-map-clocks tr:last-child td { border-bottom: none; }
+.world-map-clocks-flag { width: 14px; height: 10px; object-fit: cover; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
+.world-map-clocks .world-map-clocks-time { font-weight: 700; color: #1A1A1A; font-variant-numeric: tabular-nums; text-align: right; }
+.world-map-clocks-date { font-weight: 400; font-size: 9.5px; color: #999; }
+.world-map-clocks .world-map-clocks-tz { color: #c47a3a; font-weight: 600; font-size: 8.5px; cursor: help; }
+.tz-convert { margin-top: 14px; padding-top: 12px; border-top: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 6px; }
+.tz-convert select, .tz-convert input {
+  width: 100%; min-width: 0; background: #fff; border: 1px solid #DDDDD8; border-radius: 7px;
+  color: #1A1A1A; font-family: inherit; font-size: 12px; padding: 5px 7px;
+}
+.tz-convert select:focus, .tz-convert input:focus { outline: none; border-color: #1A1A1A; box-shadow: 0 0 0 3px rgba(0,0,0,.07); }
+.tz-convert-inputs { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.tz-convert-meta { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 600; color: #c47a3a; }
+.tz-convert-now { background: #fff; border: 1px solid #DDDDD8; border-radius: 6px; color: #666; font-size: 11px; font-family: inherit; padding: 2px 8px; cursor: pointer; }
+.tz-convert-now:hover { border-color: #1A1A1A; color: #1A1A1A; }
+.tz-convert-note { font-size: 11px; color: #999; line-height: 1.4; }
+.tz-convert-day { margin-left: 4px; padding: 0 4px; border-radius: 3px; background: #FDEBDC; color: #B5652A; font-weight: 600; }
+.world-map-legend { display: flex; align-items: center; gap: 18px; font-size: 12px; color: #888; flex-wrap: wrap; }
+.world-map-legend .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.world-map-legend .swatch-night { background: rgba(6,10,25,.75); }
+.world-map-legend .swatch-sun { background: radial-gradient(circle, #fff6d6, #ffd25c); }
+@media (max-width: 760px) {
+  .world-map-modal { padding: 14px; }
+  .world-map-body { flex-direction: column; align-items: stretch; }
+  .world-map-canvas-wrap { flex: none; width: 100%; } /* else it shrinks to 0 wide → aspect-ratio gives 0 tall */
+  .world-map-clocks { width: 100%; flex-basis: auto; }
+}

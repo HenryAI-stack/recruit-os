@@ -1,7 +1,8 @@
 // src/components/Sidebar.jsx
 import { useState } from 'react'
-import Icon      from './Icon.jsx'
-import { useT }  from '../lib/i18n.jsx'
+import Icon       from './Icon.jsx'
+import WorldClock from './WorldClock.jsx'
+import { useT }   from '../lib/i18n.jsx'
 
 export default function Sidebar({ view, onNavigate, user, onLogout }) {
   const { t, lang, setLang } = useT()
@@ -59,7 +60,7 @@ export default function Sidebar({ view, onNavigate, user, onLogout }) {
       </div>
 
       {/* Nav */}
-      <nav style={{ padding:'10px', flex:1 }}>
+      <nav style={{ padding:'10px', flex:1, minHeight:0, overflowY:'auto' }}>
         {NAV.map(n => {
           const active = view === n.view
           return (
@@ -83,6 +84,9 @@ export default function Sidebar({ view, onNavigate, user, onLogout }) {
           )
         })}
       </nav>
+
+      {/* World Clock (same as in PeopleOS) — click the title to open the world map */}
+      <WorldClock collapsed={collapsed} />
 
       {/* Collapse toggle */}
       <div style={{ padding:'0 10px 8px' }}>
