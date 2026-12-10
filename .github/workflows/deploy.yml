@@ -38,10 +38,12 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
           VITE_GITHUB_OWNER: ${{ secrets.VITE_GITHUB_OWNER }}
           VITE_GITHUB_REPO: ${{ secrets.VITE_GITHUB_REPO }}
-          VITE_GITHUB_TOKEN: ${{ secrets.VITE_GITHUB_TOKEN }}
-          VITE_ENCRYPTION_SECRET: ${{ secrets.VITE_ENCRYPTION_SECRET }}
           VITE_ALLOWED_EMAIL: ${{ secrets.VITE_ALLOWED_EMAIL }}
-          VITE_OPENROUTER_API_KEY: ${{ secrets.VITE_OPENROUTER_API_KEY }}
+          # No secrets in the bundle: the GitHub token, the OpenRouter key and the data
+          # passphrase are entered in the app and never built in (the site is public).
+          # TEMPORARY, only for the one-time re-encryption of data from before v2.
+          # After the migration, delete the VITE_ENCRYPTION_SECRET secret and remove this line.
+          VITE_LEGACY_ENCRYPTION_SECRET: ${{ secrets.VITE_ENCRYPTION_SECRET }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

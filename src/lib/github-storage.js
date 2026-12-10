@@ -2,85 +2,50 @@
 // Uses the GitHub Contents API to store encrypted JSON files in a private repo.
 // This replaces a traditional database — no backend server needed.
 
-import { encrypt, decrypt } from './crypto.js'
+import { encrypt, decrypt, encryptWith, decryptWith } from './crypto.js'
+import { ghGet, ghPut } from './github-api.js'
 
-const OWNER = import.meta.env.VITE_GITHUB_OWNER   // your GitHub username
-const REPO  = import.meta.env.VITE_GITHUB_REPO    // private repo name, e.g. "recruit-os-data"
-const TOKEN = import.meta.env.VITE_GITHUB_TOKEN   // Personal Access Token (repo scope)
-
-const BASE = `https://api.github.com/repos/${OWNER}/${REPO}/contents/data`
-const HEADERS = {
-  Authorization: `token ${TOKEN}`,
-  'Content-Type': 'application/json',
-  Accept: 'application/vnd.github.v3+json',
-}
-
-// ── Internal helpers ──────────────────────────────────────────────────────────
-
-// Name the service in network errors — the browser only says "Failed to fetch"
-async function ghFetch(url, opts) {
-  try { return await fetch(url, opts) }
-  catch (e) { console.error('[github-storage] GitHub request failed:', url, e); throw new Error(`GitHub: ${e?.message || 'network error'}`) }
-}
-
-// cache:'no-store' — GitHub API responses are browser-cached for 60 s. Without it,
-// two saves within a minute read a stale sha and the second PUT fails with 409.
-async function getFile(filename) {
-  const res = await ghFetch(`${BASE}/${filename}`, {
-    headers: { ...HEADERS, Accept: 'application/vnd.github.object+json' },
-    cache: 'no-store',
-  })
-  if (res.status === 404) return { content: null, sha: null }
-  if (!res.ok) throw new Error(`GitHub API error: ${res.status}`)
-  const json = await res.json()
-  // GitHub returns base64-encoded file content (only for files ≤ 1 MB)
-  if (json.encoding === 'base64' && json.content) {
-    return { content: atob(json.content.replace(/\n/g, '')), sha: json.sha }
-  }
-  // Files > 1 MB (e.g. candidates.enc with many photos) need the raw media type
-  const rawRes = await ghFetch(`${BASE}/${filename}`, {
-    headers: { ...HEADERS, Accept: 'application/vnd.github.raw+json' },
-    cache: 'no-store',
-  })
-  if (!rawRes.ok) throw new Error(`GitHub API error: ${rawRes.status}`)
-  return { content: (await rawRes.text()).trim(), sha: json.sha }
-}
-
-async function putFile(filename, encryptedContent, sha) {
-  const body = {
-    message: `update ${filename}`,
-    content: btoa(encryptedContent),
-    ...(sha ? { sha } : {}),
-  }
-  const res = await ghFetch(`${BASE}/${filename}`, {
-    method: 'PUT',
-    headers: HEADERS,
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`GitHub write error: ${res.status}`)
-}
-
-// ── Public API ────────────────────────────────────────────────────────────────
+export const COLLECTIONS = ['jobs', 'candidates', 'interviews', 'archives', 'notes']
 
 /**
  * Load a collection (e.g. 'jobs', 'candidates', 'interviews').
  * Returns the decrypted array, or [] if the file doesn't exist yet.
+ * Any other failure (network, wrong key) THROWS — returning [] there would let the
+ * next save overwrite the real data with an empty list.
  */
 export async function loadCollection(name) {
-  try {
-    const { content } = await getFile(`${name}.enc`)
-    if (!content) return []
-    return await decrypt(content)
-  } catch {
-    return []
-  }
+  const { content } = await ghGet(`${name}.enc`)
+  if (!content) return []
+  return await decrypt(content)
 }
 
 /**
  * Save an entire collection back to GitHub as an encrypted file.
  */
 export async function saveCollection(name, data) {
-  const { sha } = await getFile(`${name}.enc`)
+  const { sha } = await ghGet(`${name}.enc`)
   const encrypted = await encrypt(data)
-  await putFile(`${name}.enc`, encrypted, sha)
+  await ghPut(`${name}.enc`, encrypted, sha, `update ${name}.enc`)
+}
+
+// ── Passphrase check file ─────────────────────────────────────────────────────
+// data/meta.enc holds a small object encrypted with the v2 (passphrase) key. If it
+// decrypts, the passphrase is right; if it's missing, the repo is new or still on v1.
+
+const META = 'meta.enc'
+const META_MARK = 'recruit-os'
+
+/** 'ok' | 'wrong' | 'missing' */
+export async function checkMeta(dataKey) {
+  const { content } = await ghGet(META)
+  if (!content) return 'missing'
+  try {
+    const m = await decryptWith(dataKey, content)
+    return m?.app === META_MARK ? 'ok' : 'wrong'
+  } catch { return 'wrong' }
+}
+
+export async function writeMeta(dataKey) {
+  const { sha } = await ghGet(META)
+  await ghPut(META, await encryptWith(dataKey, { app: META_MARK, version: 2, createdAt: new Date().toISOString() }), sha, 'update meta.enc')
 }
