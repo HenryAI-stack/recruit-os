@@ -9,6 +9,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const TIMEOUT_MS = 90000   // free models can hang; give up and let the caller retry
 
 async function request(body) {
+  if (!KEY) {
+    const err = new Error('OpenRouter: kein API-Schlüssel im Build / no API key in build (VITE_OPENROUTER_API_KEY)')
+    err.status = 401
+    throw err
+  }
   const ctrl  = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
   let res
@@ -39,7 +44,11 @@ async function request(body) {
     let detail = ''
     try { detail = JSON.parse(errBody)?.error?.message || '' } catch {}
     console.error('[ai.js] OpenRouter error response:', res.status, errBody)
-    const err = new Error(`OpenRouter ${res.status}${detail ? `: ${detail}` : ''}`)
+    // 401 "User not found" = the key was deleted/revoked (OpenRouter disables keys found in public code)
+    const hint = res.status === 401
+      ? ' – API-Schlüssel ungültig oder widerrufen / API key invalid or revoked: neuen Schlüssel als GitHub-Secret VITE_OPENROUTER_API_KEY hinterlegen und neu deployen'
+      : ''
+    const err = new Error(`OpenRouter ${res.status}${detail ? `: ${detail}` : ''}${hint}`)
     err.status = res.status
     throw err
   }
