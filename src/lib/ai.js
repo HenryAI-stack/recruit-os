@@ -1,7 +1,36 @@
 // src/lib/ai.js
 import { getOpenRouterKey } from './session.js'
+import { getIdToken } from './auth.js'
 
-const MODEL = 'openrouter/free'   // picks a random free model per request
+// AI proxy (shared with PeopleOS, a Vercel function holding the OpenRouter key): the browser
+// only talks to the proxy, so it works on networks that block openrouter.ai. It checks the
+// Firebase sign-in token + allowed email. Without a proxy URL, calls go to OpenRouter directly
+// with the key from the vault.
+const PROXY_URL      = (import.meta.env.VITE_AI_PROXY_URL || '').trim()
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
+const ENDPOINT       = PROXY_URL || OPENROUTER_URL
+const SERVICE        = PROXY_URL ? `AI-Proxy (${new URL(PROXY_URL).host})` : 'OpenRouter'
+// Proxy: same default as PeopleOS (the proxy's OPENROUTER_MODEL env var can override it).
+// Direct: the free router, which picks a random free model per request.
+const MODEL = import.meta.env.VITE_OPENROUTER_MODEL || (PROXY_URL ? 'google/gemini-3.5-flash-lite' : 'openrouter/free')
+// The proxy forwards only model / max_tokens / messages / reasoning. Thinking counts against
+// max_tokens, so keep it minimal and leave room for the visible answer (CV JSON + notes).
+const PROXY_DEFAULTS = { max_tokens: 1500, reasoning: { effort: 'minimal', exclude: true } }
+
+async function authHeaders() {
+  if (PROXY_URL) {
+    const idToken = await getIdToken()
+    if (!idToken) throw Object.assign(new Error('AI: nicht angemeldet / not signed in – reload'), { status: 401 })
+    return { 'Authorization': `Bearer ${idToken}`, 'Content-Type': 'application/json' }
+  }
+  const KEY = getOpenRouterKey()
+  if (!KEY) {
+    const err = new Error('OpenRouter: kein API-Schlüssel hinterlegt / no API key set (Zugangsdaten ändern / change access data)')
+    err.status = 401
+    throw err
+  }
+  return { 'Authorization': `Bearer ${KEY}`, 'Content-Type': 'application/json' }
+}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -10,34 +39,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const TIMEOUT_MS = 90000   // free models can hang; give up and let the caller retry
 
 async function request(body) {
-  const KEY = getOpenRouterKey()
-  if (!KEY) {
-    const err = new Error('OpenRouter: kein API-Schlüssel hinterlegt / no API key set (Zugangsdaten ändern / change access data)')
-    err.status = 401
-    throw err
-  }
+  const headers = await authHeaders()
   const ctrl  = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
   let res
   try {
-    res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    res = await fetch(ENDPOINT, {
       method: 'POST',
       // Only Authorization + Content-Type: the optional attribution headers
       // (HTTP-Referer, X-Title) can fail OpenRouter's CORS preflight, which
       // makes the browser block the whole request ("Failed to fetch").
-      headers: {
-        'Authorization': `Bearer ${KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model: MODEL, ...body }),
+      headers,
+      body: JSON.stringify({ model: MODEL, ...(PROXY_URL ? PROXY_DEFAULTS : {}), ...body }),
       signal: ctrl.signal,
     })
   } catch (e) {
     // Network/CORS failure or timeout — the browser only says "Failed to fetch"
-    console.error('[ai.js] OpenRouter request failed before a response arrived:', e)
+    console.error(`[ai.js] ${SERVICE} request failed before a response arrived:`, e)
     const err = new Error(e?.name === 'AbortError'
-      ? `OpenRouter: no answer after ${TIMEOUT_MS / 1000} s`
-      : `OpenRouter: ${e?.message || 'network error'}`)
+      ? `${SERVICE}: no answer after ${TIMEOUT_MS / 1000} s`
+      : `${SERVICE}: ${e?.message || 'network error'} – evtl. in diesem Netzwerk blockiert / may be blocked on this network`)
     err.network = true
     throw err
   } finally { clearTimeout(timer) }
@@ -45,12 +66,13 @@ async function request(body) {
     const errBody = await res.text().catch(() => '')
     let detail = ''
     try { detail = JSON.parse(errBody)?.error?.message || '' } catch {}
-    console.error('[ai.js] OpenRouter error response:', res.status, errBody)
-    // 401 "User not found" = the key was deleted/revoked (e.g. after it leaked)
-    const hint = res.status === 401
+    console.error(`[ai.js] ${SERVICE} error response:`, res.status, errBody)
+    // 401 "User not found" = the key was deleted/revoked (e.g. after it leaked).
+    // Through the proxy, its own message (sign-in token, account, proxy key) says it all.
+    const hint = res.status === 401 && !PROXY_URL
       ? ' – API-Schlüssel ungültig oder widerrufen / API key invalid or revoked: neuen Schlüssel beim Entsperren unter „Zugangsdaten ändern“ eintragen / enter a new key via “Change access data” when unlocking'
       : ''
-    const err = new Error(`OpenRouter ${res.status}${detail ? `: ${detail}` : ''}${hint}`)
+    const err = new Error(`${SERVICE} ${res.status}${detail ? `: ${detail}` : ''}${hint}`)
     err.status = res.status
     throw err
   }
