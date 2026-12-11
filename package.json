@@ -8,6 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "crypto-js": "^4.2.0",
     "docx": "^9.16.2",
     "firebase": "^10.7.0",
     "mammoth": "^1.7.2",

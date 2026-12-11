@@ -57,6 +57,7 @@ The app repo and the GitHub Pages site are **public**, so anything Vite inlines 
 | `src/lib/appSettings.js` | Encrypted cross-device settings in `data/settings.enc` (Graph token, export target) |
 | `src/lib/msgraph.js` | Microsoft Graph: pasted Graph Explorer token (JWT info, scopes, expiry), OneDrive/SharePoint target resolution, uploads |
 | `src/lib/jobExport.js` | Per-job "Export for Copilot": Word file (`docx`, lazy-loaded) + decrypted CVs → `<folder>/<Job (Location)>/` and `CV/` |
+| `src/lib/peopleOs.js` | "Send to PeopleOS": writes a selected candidate (details, photo, CV) into PeopleOS's data repo, encrypted with PeopleOS's key |
 | `src/lib/healthChecks.js` | Settings → Connections: live checks for Firebase, data repo, vault, AI proxy, Graph token, export target |
 | `src/views/*.jsx` | `Dashboard`, `JobsView`, `CandidatesView`, `InterviewsView`, `ArchiveView`, `NotesView`, `SettingsView`, `LoginPage` |
 | `src/components/*.jsx` | Reusable UI: `Sidebar`, `Icon`, `Badge`, `PhotoUpload`, `DateField`, `ResumeUpload` |
@@ -69,6 +70,13 @@ The app repo and the GitHub Pages site are **public**, so anything Vite inlines 
 - The Graph Explorer token (~1 h lifetime) and the export target live in `data/settings.enc` (data key), **not** in `vault.json`: an hourly token change would otherwise be a commit to the public app repo plus a Pages redeploy. `vault.json` keeps only the keys needed before the data can be read.
 - Default export target: the user's OneDrive (`/me/drive`), folder `Documents/Recruitment` (needs `Files.ReadWrite`). A SharePoint site (+ optional library) can be chosen instead (needs `Sites.ReadWrite.All`).
 - Export replaces existing files (OneDrive/SharePoint keep versions). Files > 4 MB use an upload session.
+
+## Hand-over to PeopleOS
+
+- PeopleOS (`HenryAI-stack/people-os`) is Max's people-leader app with the same no-backend pattern, but its data repo (default `HenryAI-stack/people-os-data`) is encrypted with **crypto-js passphrase AES** (`CryptoJS.AES.encrypt(json, VITE_ENCRYPTION_SECRET)`), not our AES-GCM. `src/lib/peopleOs.js` uses crypto-js (lazy chunk) to match.
+- Candidate detail shows "An PeopleOS senden" for status `Ausgewählt`. It writes `cvs/<personId>.bin` first, then upserts the person in `direct-reports.json` (whole file, sha-checked, re-merged on 409). Only personal details, photo (shrunk to 200px like PeopleOS) and CV go over: never interviews, ratings, notes or questions. The PeopleOS record gets `source: 'recruit-os'`, `recruitCandidateId`, `cv: { path, filename, mimeType, size }`; the candidate gets `peopleOs: { personId, sentAt }`. Re-sending updates only the transferred, non-empty fields.
+- CV format (shared with people-os `src/lib/cv.js`, change both together): binary = raw bytes of CryptoJS's OpenSSL output of `[u32 header length][JSON {filename, mimeType}][file bytes]`.
+- Config in `data/settings.enc` → `peopleOs: { owner, repo, branch, secret, token }` (Settings → PeopleOS). Empty token = the vault's GitHub token, which then needs Contents RW on the PeopleOS data repo. A wrong key aborts before any write.
 
 ## Data model
 
