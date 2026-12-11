@@ -6,6 +6,7 @@ import LocationFlag from '../components/LocationFlag.jsx'
 import PhotoUpload  from '../components/PhotoUpload.jsx'
 import DateField    from '../components/DateField.jsx'
 import ResumeUpload from '../components/ResumeUpload.jsx'
+import PeopleOsSend from '../components/PeopleOsSend.jsx'
 import { useT }     from '../lib/i18n.jsx'
 import { improveText, generateInterviewQuestions, extractCandidateInfo, CANDIDATE_FIELDS } from '../lib/ai.js'
 import { saveResume, extractText } from '../lib/resume.js'
@@ -585,6 +586,12 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
               onDataExtracted={handleDataExtracted}
             />
           </div>
+        )}
+
+        {/* Hand-over to PeopleOS (selected candidates) */}
+        {!editCand && (candidate.status === 'Ausgewählt' || candidate.peopleOs) && (
+          <PeopleOsSend candidate={candidate} job={job}
+            onSent={info => persistCandidates(candidates.map(c => c.id === selected ? { ...c, peopleOs: info } : c))} />
         )}
 
         {/* Interview preparation — question generator */}

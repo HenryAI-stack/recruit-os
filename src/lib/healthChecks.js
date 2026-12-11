@@ -11,6 +11,7 @@ import { getGithubToken, getOpenRouterKey } from './session.js'
 import { fetchVault, OWNER, APP_REPO } from './vault.js'
 import { AI_PROXY_URL } from './ai.js'
 import { getAppSettingsSync } from './appSettings.js'
+import { peopleOsConfig, testPeopleOs } from './peopleOs.js'
 import { getGraphToken, getTokenInfo, tokenMinutesLeft, tokenHasAnyScope, resolveTarget, graphMe, exportTarget, scopesFor } from './msgraph.js'
 
 const DATA_REPO = import.meta.env.VITE_GITHUB_REPO
@@ -139,6 +140,19 @@ async function checkSharePoint(c) {
   } catch (e) { return { status: 'error', detail: e.message } }
 }
 
+async function checkPeopleOs(c) {
+  const cfg = peopleOsConfig(getAppSettingsSync())
+  if (!cfg.secret) return { status: 'off', detail: c.poOff }
+  try {
+    const r = await testPeopleOs(cfg)
+    if (r.canWrite === false) return { status: 'error', detail: c.readOnly(r.repoName) }
+    if (!r.isPrivate) return { status: 'warn', detail: c.dataRepoPublic(r.repoName) }
+    return { status: 'ok', detail: c.poOk(r.repoName, r.count) }
+  } catch (e) {
+    return { status: 'error', detail: e.message === 'WRONG_SECRET' ? c.poWrongSecret : e.message }
+  }
+}
+
 /** In display order. `run(c)` never throws (see runConnectionCheck). */
 export const CONNECTIONS = [
   { id: 'firebase',   run: checkFirebase },
@@ -147,6 +161,7 @@ export const CONNECTIONS = [
   { id: 'ai',         run: checkAi },
   { id: 'graph',      run: checkGraph },
   { id: 'sharepoint', run: checkSharePoint },
+  { id: 'peopleos',   run: checkPeopleOs },
 ]
 
 export async function runConnectionCheck(conn, c) {

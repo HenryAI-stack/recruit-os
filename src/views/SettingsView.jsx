@@ -7,6 +7,7 @@ import { useT } from '../lib/i18n.jsx'
 import Icon from '../components/Icon.jsx'
 import { CONNECTIONS, runConnectionCheck } from '../lib/healthChecks.js'
 import { loadAppSettings, saveAppSettings } from '../lib/appSettings.js'
+import { peopleOsConfig, testPeopleOs, PEOPLE_OS_DEFAULTS } from '../lib/peopleOs.js'
 import { normalizeToken, getTokenInfo, tokenHasAnyScope, tokenMinutesLeft, resolveTarget, exportTarget, scopesFor } from '../lib/msgraph.js'
 
 const GRAPH_EXPLORER = 'https://developer.microsoft.com/graph/graph-explorer'
@@ -42,6 +43,7 @@ export default function SettingsView() {
       <ConnectionsCard settings={settings} />
       {settings && <GraphTokenCard settings={settings} onSave={save} disabled={!!loadError} />}
       {settings && <SharePointCard settings={settings} onSave={save} disabled={!!loadError} />}
+      {settings && <PeopleOsCard settings={settings} onSave={save} disabled={!!loadError} />}
     </div>
   )
 }
@@ -67,12 +69,12 @@ function ConnectionsCard({ settings }) {
   const ready = !!settings
   useEffect(() => { if (ready) runAll() }, [ready, runAll])
 
-  const graphKey = `${settings?.msGraphToken || ''}|${JSON.stringify(settings?.sharepoint || {})}`
+  const graphKey = `${settings?.msGraphToken || ''}|${JSON.stringify(settings?.sharepoint || {})}|${JSON.stringify(settings?.peopleOs || {})}`
   const firstKey = useRef(null)
   useEffect(() => {
     if (!ready) return
     if (firstKey.current === null) { firstKey.current = graphKey; return }
-    CONNECTIONS.filter(c => c.id === 'graph' || c.id === 'sharepoint').forEach(runOne)
+    CONNECTIONS.filter(c => c.id === 'graph' || c.id === 'sharepoint' || c.id === 'peopleos').forEach(runOne)
   }, [graphKey, ready, runOne])
 
   const done   = CONNECTIONS.map(c => results[c.id]).filter(r => r && r.status !== 'checking')
@@ -279,6 +281,91 @@ function SharePointCard({ settings, onSave, disabled }) {
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
           {note && <span style={{ flex: 1, fontSize: 12, color: note.ok ? '#047857' : '#991B1B' }}>{note.text}</span>}
           <button type="button" className="btn btn-sm" onClick={handleTest} disabled={busy || (sharepoint && !clean.siteUrl) || !settings.msGraphToken}>{ts.spTest}</button>
+          <button type="submit" className="btn btn-sm btn-primary" disabled={busy || disabled || !dirty}>{busy ? t.common.saving : t.common.save}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+// ── PeopleOS hand-over ────────────────────────────────────────────────────────
+// Key + optional token are secrets: never shown again once saved, only replaced.
+function PeopleOsCard({ settings, onSave, disabled }) {
+  const { t } = useT()
+  const ts = t.settings
+  const cfg = peopleOsConfig(settings)
+  const [form, setForm] = useState({ owner: cfg.owner, repo: cfg.repo, branch: cfg.branch, secret: '', token: '' })
+  const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState(null)     // { ok: bool, text }
+  const F = (k, v) => { setForm(f => ({ ...f, [k]: v })); setNote(null) }
+
+  const next = {
+    owner:  form.owner.trim()  || PEOPLE_OS_DEFAULTS.owner,
+    repo:   form.repo.trim()   || PEOPLE_OS_DEFAULTS.repo,
+    branch: form.branch.trim() || PEOPLE_OS_DEFAULTS.branch,
+    secret: form.secret || cfg.secret,
+    token:  form.token.trim() || cfg.token,
+  }
+  const dirty = !!form.secret || !!form.token.trim() || ['owner', 'repo', 'branch'].some(k => next[k] !== cfg[k])
+
+  async function handleSave(e) {
+    e.preventDefault()
+    setBusy(true); setNote(null)
+    try {
+      await onSave({ peopleOs: next })
+      setForm(f => ({ ...f, secret: '', token: '' }))
+      setNote({ ok: true, text: ts.saved })
+    } catch (err) { setNote({ ok: false, text: `${ts.saveFailed} ${err?.message || err}` }) }
+    finally { setBusy(false) }
+  }
+
+  async function handleTest() {
+    if (!next.secret) { setNote({ ok: false, text: ts.poNoSecret }); return }
+    setBusy(true); setNote(null)
+    try {
+      const r = await testPeopleOs(next)
+      setNote({ ok: true, text: ts.poOk(r.repoName, r.count) })
+    } catch (err) { setNote({ ok: false, text: err?.message === 'WRONG_SECRET' ? ts.poWrongSecret : (err?.message || String(err)) }) }
+    finally { setBusy(false) }
+  }
+
+  async function handleClearToken() {
+    setBusy(true); setNote(null)
+    try { await onSave({ peopleOs: { ...cfg, token: '' } }); setNote({ ok: true, text: ts.saved }) }
+    catch (err) { setNote({ ok: false, text: `${ts.saveFailed} ${err?.message || err}` }) }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div className="card" style={card}>
+      <h3 style={{ margin: '0 0 6px', fontSize: 15 }}>{ts.poTitle}</h3>
+      <p style={dim}>{ts.poIntro}</p>
+      <form onSubmit={handleSave}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 110px', gap: 12 }}>
+          <div className="field"><label>{ts.poOwner}</label><input value={form.owner} onChange={e => F('owner', e.target.value)} placeholder={PEOPLE_OS_DEFAULTS.owner} spellCheck={false} /></div>
+          <div className="field"><label>{ts.poRepo}</label><input value={form.repo} onChange={e => F('repo', e.target.value)} placeholder={PEOPLE_OS_DEFAULTS.repo} spellCheck={false} /></div>
+          <div className="field"><label>{ts.poBranch}</label><input value={form.branch} onChange={e => F('branch', e.target.value)} placeholder={PEOPLE_OS_DEFAULTS.branch} spellCheck={false} /></div>
+        </div>
+        <div className="field">
+          <label>{ts.poSecret}</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input type={show ? 'text' : 'password'} value={form.secret} onChange={e => F('secret', e.target.value)}
+              placeholder={cfg.secret ? ts.poSecretSet : ts.poSecretPh} autoComplete="off" spellCheck={false} style={{ flex: 1 }} />
+            <button type="button" className="btn btn-sm" onClick={() => setShow(s => !s)}>{show ? ts.hide : ts.show}</button>
+          </div>
+        </div>
+        <div className="field">
+          <label>{ts.poToken}</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input type="password" value={form.token} onChange={e => F('token', e.target.value)}
+              placeholder={cfg.token ? ts.poSecretSet : ts.poTokenPh} autoComplete="off" spellCheck={false} style={{ flex: 1 }} />
+            {cfg.token && <button type="button" className="btn btn-sm btn-danger" onClick={handleClearToken} disabled={busy || disabled}>{ts.clear}</button>}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
+          {note && <span style={{ flex: 1, fontSize: 12, color: note.ok ? '#047857' : '#991B1B' }}>{note.text}</span>}
+          <button type="button" className="btn btn-sm" onClick={handleTest} disabled={busy}>{ts.poTest}</button>
           <button type="submit" className="btn btn-sm btn-primary" disabled={busy || disabled || !dirty}>{busy ? t.common.saving : t.common.save}</button>
         </div>
       </form>
