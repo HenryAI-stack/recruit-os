@@ -1,6 +1,7 @@
 // src/views/ArchiveView.jsx
 import { useState } from 'react'
 import Badge    from '../components/Badge.jsx'
+import FormattedText from '../components/FormattedText.jsx'
 import LocationFlag from '../components/LocationFlag.jsx'
 import Icon     from '../components/Icon.jsx'
 import { useT } from '../lib/i18n.jsx'
@@ -66,7 +67,7 @@ export default function ArchiveView({ archives, onRestore }) {
               <Icon name="restore" size={13} />{restoring ? tc.saving : ta.restore}
             </button>
           </div>
-          {job.desc && <p style={{ fontSize:13,color:'#555',marginTop:14,lineHeight:1.75 }}>{job.desc}</p>}
+          {job.desc && <FormattedText text={job.desc} style={{ marginTop:14 }} />}
           {job.links?.length>0 && (
             <div style={{ display:'flex', gap:7, marginTop:12, flexWrap:'wrap' }}>
               {job.links.map((l,i) => (

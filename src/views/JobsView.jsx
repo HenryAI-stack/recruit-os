@@ -4,6 +4,7 @@ import Badge       from '../components/Badge.jsx'
 import ExportModal from '../components/ExportModal.jsx'
 import Icon        from '../components/Icon.jsx'
 import LocationFlag from '../components/LocationFlag.jsx'
+import FormattedText, { previewText } from '../components/FormattedText.jsx'
 import { useT }    from '../lib/i18n.jsx'
 
 const AV_COLORS = [['#EBF4FF','#1A56DB'],['#ECFDF5','#065F46'],['#FEF3C7','#92400E'],['#F0EEFF','#4C1D95'],['#FEF2F2','#991B1B']]
@@ -46,6 +47,9 @@ function countInterviewStage(candidateList, interviews) {
   )
   return candidateList.filter(c => !FINAL.includes(c.status) && activeIds.has(c.id)).length
 }
+
+// Long descriptions start collapsed in the detail view.
+const isLongDesc = d => (d||'').length > 400 || (d||'').split('\n').length > 8
 
 const EMPTY = { title:'', dept:'', location:'', desc:'', links:[], isOpen:true }
 
@@ -114,7 +118,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
             <LocationFlag location={form.location} height={18} />
           </div>
         </div>
-        <div className="field"><label>{tj.description}</label><textarea value={form.desc} onChange={e=>F('desc',e.target.value)} /></div>
+        <div className="field"><label>{tj.description}</label><textarea rows={12} value={form.desc} onChange={e=>F('desc',e.target.value)} placeholder={tj.descHint} /></div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
           <div className="field"><label>{tj.linkLabel}</label><input value={linkLabel} onChange={e=>setLinkLabel(e.target.value)} placeholder="e.g. LinkedIn" /></div>
           <div className="field"><label>{tj.linkUrl}</label>  <input value={linkUrl}   onChange={e=>setLinkUrl(e.target.value)}   placeholder="https://..." /></div>
@@ -172,22 +176,23 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
                 )}
               </div>
             </div>
-            {job.desc && (
-              <p style={{ fontSize:13, color:'#555', marginTop:14, lineHeight:1.75 }}>
-                {detailDescExpanded || job.desc.length <= 100
-                  ? job.desc
-                  : <>{job.desc.substring(0,100)}…</>
-                }
-                {job.desc.length > 100 && (
-                  <>{' '}
+            {job.desc && (() => {
+              const long = isLongDesc(job.desc)
+              const clamped = long && !detailDescExpanded
+              return (
+                <div style={{ marginTop:14 }}>
+                  <div style={clamped ? { maxHeight:140, overflow:'hidden', WebkitMaskImage:'linear-gradient(#000 60%, transparent)', maskImage:'linear-gradient(#000 60%, transparent)' } : undefined}>
+                    <FormattedText text={job.desc} />
+                  </div>
+                  {long && (
                     <button type="button" onClick={() => setDetailDescExpanded(v=>!v)}
-                      style={{ color: detailDescExpanded?'#aaa':'#378ADD', background:'none', border:'none', cursor:'pointer', fontSize:13, padding:0, fontFamily:'inherit' }}>
+                      style={{ marginTop:6, color: detailDescExpanded?'#aaa':'#378ADD', background:'none', border:'none', cursor:'pointer', fontSize:13, padding:0, fontFamily:'inherit' }}>
                       {detailDescExpanded ? (lang==='de'?'Weniger':'Less') : (lang==='de'?'Mehr lesen':'Read more')}
                     </button>
-                  </>
-                )}
-              </p>
-            )}
+                  )}
+                </div>
+              )
+            })()}
             {job.links?.length > 0 && (
               <div style={{ display:'flex', gap:7, marginTop:12, flexWrap:'wrap' }}>
                 {job.links.map((l,i) => (
@@ -415,10 +420,10 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
                   {j.isOpen ? tc.open : tc.closed}
                 </span>
               </div>
-              <p style={{ fontSize:12, color:'#888', lineHeight:1.65, marginBottom:12 }}>
+              <div style={{ fontSize:12, color:'#888', lineHeight:1.65, marginBottom:12 }}>
                 {expandedDesc.has(j.id) || (j.desc||'').length <= 100
-                  ? j.desc
-                  : <>{j.desc?.substring(0,100)}…{' '}
+                  ? <FormattedText text={j.desc} fontSize={12} color="#888" />
+                  : <>{previewText(j.desc, 100)}{' '}
                     <button type="button" onClick={e=>{ e.stopPropagation(); setExpandedDesc(s=>new Set([...s,j.id])) }}
                       style={{ color:'#378ADD', background:'none', border:'none', cursor:'pointer', fontSize:12, padding:0, fontFamily:'inherit' }}>
                       {lang==='de'?'Mehr lesen':'Read more'}
@@ -426,12 +431,12 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
                   </>
                 }
                 {expandedDesc.has(j.id) && (j.desc||'').length > 100 && (
-                  <>{' '}<button type="button" onClick={e=>{ e.stopPropagation(); setExpandedDesc(s=>{ const n=new Set(s); n.delete(j.id); return n }) }}
-                    style={{ color:'#aaa', background:'none', border:'none', cursor:'pointer', fontSize:12, padding:0, fontFamily:'inherit' }}>
+                  <button type="button" onClick={e=>{ e.stopPropagation(); setExpandedDesc(s=>{ const n=new Set(s); n.delete(j.id); return n }) }}
+                    style={{ marginTop:4, color:'#aaa', background:'none', border:'none', cursor:'pointer', fontSize:12, padding:0, fontFamily:'inherit' }}>
                     {lang==='de'?'Weniger':'Less'}
-                  </button></>
+                  </button>
                 )}
-              </p>
+              </div>
               <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginBottom:10 }}>
                 {j.links?.map((l,i) => (
                   <span key={i} onClick={e => { e.stopPropagation(); window.open(l.url,'_blank') }}
