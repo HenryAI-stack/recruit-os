@@ -93,6 +93,8 @@ const T = {
     jobs: {
       title:       'Stellenangebote',
       exportSp:    'Export für Copilot',
+      filterEmpty: 'Keine Kandidaten in dieser Kategorie.',
+      closeList:   'Schließen',
       exportTitle: 'Export für Copilot',
       exportIntro: (n, cv) => `Erstellt eine Word-Datei mit allen ${n} Bewerbern (für Microsoft Copilot) und lädt sie samt ${cv} Lebensläufen (entschlüsselt) ins Export-Ziel (OneDrive/SharePoint).`,
       exportTarget: 'Ziel',
@@ -450,6 +452,8 @@ const T = {
     jobs: {
       title:       'Job Postings',
       exportSp:    'Export for Copilot',
+      filterEmpty: 'No candidates in this category.',
+      closeList:   'Close',
       exportTitle: 'Export for Copilot',
       exportIntro: (n, cv) => `Creates one Word file with all ${n} candidates (for Microsoft Copilot) and uploads it with ${cv} CVs (decrypted) to the export target (OneDrive/SharePoint).`,
       exportTarget: 'Target',
