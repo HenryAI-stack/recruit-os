@@ -209,6 +209,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
     }
   }, [openCandidateId])
   const [search,         setSearch]         = useState('')
+  const [sort,           setSort]           = useState(null)  // { key, dir:'desc'|'asc' }, one column at a time
   const [showForm,       setShowForm]       = useState(false)
   const [editCand,       setEditCand]       = useState(false)
   const [form,           setForm]           = useState(EMPTY)
@@ -242,6 +243,27 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
     const matchJob    = filterJob==='all' || c.jobId===filterJob
     return matchSearch && matchStatus && matchJob
   })
+  // Column sort: first click descending, next click on the same column ascending, and so on.
+  // Empty values always go to the end. Status sorts by pipeline order, not alphabetically.
+  const sortValue = (c, key) => {
+    if (key==='job') { const j = jobs.find(j=>j.id===c.jobId); return j ? `${j.title} ${j.location||''}`.trim() : '' }
+    return (c[key]||'').trim()
+  }
+  if (sort) {
+    const mul = sort.dir==='asc' ? 1 : -1
+    filtered.sort((a,b) => {
+      const va = sortValue(a, sort.key), vb = sortValue(b, sort.key)
+      if (sort.key==='status') return mul * (STATUSES.indexOf(va) - STATUSES.indexOf(vb))
+      if (!va || !vb) return !va && !vb ? 0 : (!va ? 1 : -1)
+      return mul * (sort.key==='appliedAt' ? va.localeCompare(vb) : va.localeCompare(vb, lang, { sensitivity:'base', numeric:true }))
+    })
+  }
+  const toggleSort = key => setSort(s => s?.key===key ? { key, dir: s.dir==='desc' ? 'asc' : 'desc' } : { key, dir:'desc' })
+  const SortHead = (key, label) => (
+    <span onClick={() => toggleSort(key)} style={{ cursor:'pointer', userSelect:'none', whiteSpace:'nowrap', color: sort?.key===key ? '#1A1A1A' : undefined }}>
+      {label}<span style={{ marginLeft:3, opacity: sort?.key===key ? 1 : .3 }}>{sort?.key===key ? (sort.dir==='desc' ? '▼' : '▲') : '↕'}</span>
+    </span>
+  )
   const F = (k,v) => {
     setForm(f=>({...f,[k]:v}))
     if (k==='notes') { notesRef.current = v; setNotesAiApplied(false); setNotesError(null) }
@@ -780,7 +802,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
 
       <div className="card" style={{ padding:0, overflow:'hidden' }}>
         <table className="table">
-          <thead><tr><th>{tca.firstName} {tca.lastName}</th><th>{tca.status}</th><th>{tca.job}</th><th>{tca.appliedAt}</th><th>{tca.email}</th></tr></thead>
+          <thead><tr><th>{SortHead('firstName', tca.firstName)}<span style={{ margin:'0 8px', color:'#DDD' }}>/</span>{SortHead('lastName', tca.lastName)}</th><th>{SortHead('status', tca.status)}</th><th>{SortHead('job', tca.job)}</th><th>{SortHead('appliedAt', tca.appliedAt)}</th><th>{tca.email}</th></tr></thead>
           <tbody>
             {filtered.map(c => (
               <tr key={c.id} onClick={() => setSelected(c.id)}>
