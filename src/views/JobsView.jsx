@@ -15,9 +15,15 @@ function Avatar({ name, photo, size=28 }) {
   return <div style={{ width:size,height:size,borderRadius:'50%',background:bg,color,display:'flex',alignItems:'center',justifyContent:'center',fontSize:size*.34,fontWeight:700,flexShrink:0 }}>{ini}</div>
 }
 
-function StatPill({ icon, value, label, color, bg }) {
+function StatPill({ icon, value, label, color, bg, onClick, active }) {
   return (
-    <div style={{ background:bg, borderRadius:8, padding:'6px 4px', textAlign:'center' }}>
+    <div role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? e => { if (e.key==='Enter' || e.key===' ') { e.preventDefault(); onClick(e) } } : undefined}
+      title={onClick ? label : undefined}
+      style={{ background:bg, borderRadius:8, padding:'6px 4px', textAlign:'center',
+        cursor: onClick ? 'pointer' : 'default',
+        boxShadow: active ? `inset 0 0 0 2px ${color}` : 'none', transition:'box-shadow .15s' }}>
       <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:3, marginBottom:2 }}>
         <Icon name={icon} size={11} color={color} />
         <span style={{ fontSize:14, fontWeight:700, color }}>{value}</span>
@@ -36,17 +42,32 @@ const INTERVIEW_STAGE_TYPES = [
   'Finalgespräch','Final Interview',
 ]
 
-// Count candidates (excluding Selected/Rejected) who have at least one
+// Candidates (excluding Selected/Rejected) who have at least one
 // interview record of any in-progress interview type.
-function countInterviewStage(candidateList, interviews) {
+function interviewStageCands(candidateList, interviews) {
   const FINAL = ['Ausgewählt','Selected','Abgelehnt','Rejected']
   const activeIds = new Set(
     (interviews||[])
       .filter(iv => INTERVIEW_STAGE_TYPES.includes(iv.type))
       .map(iv => iv.candidateId)
   )
-  return candidateList.filter(c => !FINAL.includes(c.status) && activeIds.has(c.id)).length
+  return candidateList.filter(c => !FINAL.includes(c.status) && activeIds.has(c.id))
 }
+function countInterviewStage(candidateList, interviews) {
+  return interviewStageCands(candidateList, interviews).length
+}
+
+// The four stat tiles of a job double as filters for its candidate list.
+const STAT_FILTERS = ['all','interview','selected','rejected']
+function filterCands(key, candidateList, interviews) {
+  if (key === 'interview') return interviewStageCands(candidateList, interviews)
+  if (key === 'selected')  return candidateList.filter(c => ['Ausgewählt','Selected'].includes(c.status))
+  if (key === 'rejected')  return candidateList.filter(c => ['Abgelehnt','Rejected'].includes(c.status))
+  return candidateList
+}
+
+// Survives JobsView unmounting while a candidate is open, so "back" restores the list.
+let rememberedFilter = { jobId: null, key: null }
 
 // Long descriptions start collapsed in the detail view.
 const isLongDesc = d => (d||'').length > 400 || (d||'').split('\n').length > 8
@@ -68,6 +89,11 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
   const [showMoreCandidates,setShowMoreCandidates]= useState(false)
   const [detailDescExpanded,setDetailDescExpanded]= useState(false)
   const [exportJob,         setExportJob]         = useState(null)
+  const [statusFilter,      setStatusFilterRaw]   = useState(null)
+  function setStatusFilter(key, jobId = selected) {
+    setStatusFilterRaw(key)
+    rememberedFilter = { jobId: key ? jobId : null, key }
+  }
 
   // Restore job detail when returning from a candidate opened via this view
   useEffect(() => {
@@ -75,11 +101,25 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
       setSelected(returnToJobId)
       setShowForm(false); setEditMode(false)
       setShowMoreCandidates(false); setDetailDescExpanded(false)
+      setStatusFilterRaw(rememberedFilter.jobId === returnToJobId ? rememberedFilter.key : null)
       onReturnConsumed?.()
     }
   }, [returnToJobId])
 
   const job = jobs.find(j=>j.id===selected)
+
+  const STAT_META = {
+    all:       { icon:'users',    label: lang==='de'?'Gesamt':'Total',          color:'#555',    bg:'#F7F7F5' },
+    interview: { icon:'calendar', label: 'Interview',                          color:'#92400E', bg:'#FEF3C7' },
+    selected:  { icon:'check',    label: lang==='de'?'Ausgewählt':'Selected',   color:'#065F46', bg:'#ECFDF5' },
+    rejected:  { icon:'x',        label: lang==='de'?'Abgelehnt':'Rejected',    color:'#991B1B', bg:'#FEF2F2' },
+  }
+  // From a job card: open the job's detail page with that tile's list showing.
+  function openWithFilter(e, jobId, key) {
+    e.stopPropagation()
+    setShowForm(false); setEditMode(false); setShowMoreCandidates(false); setDetailDescExpanded(false)
+    setSelected(jobId); setStatusFilter(key, jobId)
+  }
   const F   = (k,v) => setForm(f=>({...f,[k]:v}))
 
   async function handleSave() {
@@ -145,7 +185,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
     const jobCands = candidates.filter(c=>c.jobId===job.id)
     return (
       <div>
-        <button className="btn btn-sm" onClick={() => { setSelected(null); setShowForm(false); setEditMode(false); setShowMoreCandidates(false); setDetailDescExpanded(false) }} style={{ marginBottom:20 }}>
+        <button className="btn btn-sm" onClick={() => { setSelected(null); setShowForm(false); setEditMode(false); setShowMoreCandidates(false); setDetailDescExpanded(false); setStatusFilter(null) }} style={{ marginBottom:20 }}>
           <Icon name="arrowLeft" size={14} />{tc.back}
         </button>
         {showForm && editMode && renderJobForm(tj.editTitle)}
@@ -210,15 +250,83 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
               </div>
             )}
 
-            {/* Stats row */}
+            {/* Stats row — each tile filters the candidate list below */}
             <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:10, marginTop:16 }}>
-              <StatPill icon="users"    value={jobCands.length}                                                              label={lang==='de'?'Gesamt':'Total'}             color="#555"    bg="#F7F7F5" />
-              <StatPill icon="calendar" value={countInterviewStage(jobCands, interviews)} label={lang==='de'?'Interview':'Interview'} color="#92400E" bg="#FEF3C7" />
-              <StatPill icon="check"    value={jobCands.filter(c=>['Ausgewählt','Selected'].includes(c.status)).length}        label={lang==='de'?'Ausgewählt':'Selected'}       color="#065F46" bg="#ECFDF5" />
-              <StatPill icon="x"        value={jobCands.filter(c=>['Abgelehnt','Rejected'].includes(c.status)).length}         label={lang==='de'?'Abgelehnt':'Rejected'}        color="#991B1B" bg="#FEF2F2" />
+              {STAT_FILTERS.map(k => {
+                const m = STAT_META[k]
+                return (
+                  <StatPill key={k} icon={m.icon} value={filterCands(k, jobCands, interviews).length} label={m.label}
+                    color={m.color} bg={m.bg} active={statusFilter===k}
+                    onClick={() => setStatusFilter(statusFilter===k ? null : k)} />
+                )
+              })}
             </div>
           </div>
         )}
+
+        {statusFilter && (() => {
+          const m    = STAT_META[statusFilter]
+          const list = filterCands(statusFilter, jobCands, interviews)
+            .map(c => {
+              const civs = (interviews||[]).filter(i => i.candidateId===c.id && i.done && i.rating > 0)
+              const avg  = civs.length > 0 ? civs.reduce((s,i)=>s+i.rating,0)/civs.length : 0
+              return { ...c, avgRating: avg, ratedCount: civs.length }
+            })
+            .sort((a,b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`))
+          return (
+            <div style={{ marginBottom:18 }}>
+              <div className="section-header">
+                <span className="section-title" style={{ display:'flex', alignItems:'center', gap:6 }}>
+                  <Icon name={m.icon} size={13} color={m.color} />
+                  {tj.candidates} — {m.label} ({list.length})
+                </span>
+                <button type="button" onClick={() => setStatusFilter(null)}
+                  style={{ display:'flex', alignItems:'center', gap:4, fontSize:12, color:'#888', background:'none', border:'none', cursor:'pointer', fontFamily:'inherit', padding:0 }}>
+                  <Icon name="x" size={12} color="#888" />{tj.closeList}
+                </button>
+              </div>
+              <div className="card" style={{ padding:0, overflow:'hidden' }}>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{t.candidates.firstName} {t.candidates.lastName}</th>
+                      <th>{t.candidates.status}</th>
+                      <th>{t.candidates.appliedAt}</th>
+                      <th>{lang==='de'?'Ø':'Avg.'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map(c => (
+                      <tr key={c.id} onClick={() => onSelectCandidate?.(c.id, job.id)} style={{ cursor: onSelectCandidate ? 'pointer' : 'default' }}>
+                        <td style={{ fontWeight:500, color: onSelectCandidate ? '#1A56DB' : undefined }}>
+                          <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                            <Avatar name={`${c.firstName} ${c.lastName}`} photo={c.photo} size={28} />
+                            {c.firstName} {c.lastName}
+                          </div>
+                        </td>
+                        <td><Badge status={c.status} /></td>
+                        <td style={{ color:'#888' }}>{c.appliedAt || tc.noData}</td>
+                        <td>
+                          {c.avgRating > 0
+                            ? <span style={{ fontSize:12, color:'#888' }}>
+                                <span style={{ color:'#F59E0B', letterSpacing:1 }}>{'★'.repeat(Math.round(c.avgRating))}{'☆'.repeat(5-Math.round(c.avgRating))}</span>
+                                {' '}{c.avgRating.toFixed(1)} · {c.ratedCount}×
+                              </span>
+                            : <span style={{ color:'#ccc', fontSize:12 }}>—</span>}
+                        </td>
+                      </tr>
+                    ))}
+                    {list.length===0 && (
+                      <tr><td colSpan={4} style={{ textAlign:'center', color:'#bbb', padding:24 }}>
+                        {tj.filterEmpty}
+                      </td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
+        })()}
         <div className="section-header">
           <span className="section-title">{tj.candidates} — {lang==='de'?'Top 3 nach Bewertung':'Top 3 by Rating'}</span>
           <span style={{ fontSize:11, color:'#aaa' }}>{jobCands.length} {lang==='de'?'gesamt':'total'}</span>
@@ -414,7 +522,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
           const rejected  = jc.filter(c=>['Abgelehnt','Rejected'].includes(c.status)).length
           return (
             <div key={j.id} className="card" style={{ cursor:'pointer' }}
-              onClick={() => setSelected(j.id)}
+              onClick={() => { setSelected(j.id); setStatusFilter(null, j.id) }}
               onMouseOver={e => e.currentTarget.style.borderColor='#C8C8C3'}
               onMouseOut={e  => e.currentTarget.style.borderColor='#EBEBEA'}
             >
@@ -454,10 +562,10 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
               </div>
               {/* Stats row: total / first interview / selected / rejected */}
               <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:6, marginBottom:10 }}>
-                <StatPill icon="users"    value={total}    label={lang==='de'?'Gesamt':'Total'}          color="#555"    bg="#F7F7F5" />
-                <StatPill icon="calendar" value={firstIv}  label={lang==='de'?'Interview':'Interview'} color="#92400E" bg="#FEF3C7" />
-                <StatPill icon="check"    value={selected} label={lang==='de'?'Ausgew.':'Selected'}       color="#065F46" bg="#ECFDF5" />
-                <StatPill icon="x"        value={rejected} label={lang==='de'?'Abgelehnt':'Rejected'}      color="#991B1B" bg="#FEF2F2" />
+                <StatPill icon="users"    value={total}    label={lang==='de'?'Gesamt':'Total'}          color="#555"    bg="#F7F7F5" onClick={e=>openWithFilter(e,j.id,'all')} />
+                <StatPill icon="calendar" value={firstIv}  label={lang==='de'?'Interview':'Interview'} color="#92400E" bg="#FEF3C7" onClick={e=>openWithFilter(e,j.id,'interview')} />
+                <StatPill icon="check"    value={selected} label={lang==='de'?'Ausgew.':'Selected'}       color="#065F46" bg="#ECFDF5" onClick={e=>openWithFilter(e,j.id,'selected')} />
+                <StatPill icon="x"        value={rejected} label={lang==='de'?'Abgelehnt':'Rejected'}      color="#991B1B" bg="#FEF2F2" onClick={e=>openWithFilter(e,j.id,'rejected')} />
               </div>
 
               <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
