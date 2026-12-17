@@ -84,7 +84,15 @@ export default function Dashboard({ jobs, candidates, interviews, onNavigate, on
             {recent.length === 0
               ? <p style={{ padding:20, fontSize:13, color:'#bbb', textAlign:'center' }}>{td.noRecentCandidates}</p>
               : recent.map((c,i) => (
-                <div key={c.id} style={{ display:'flex', alignItems:'center', gap:11, padding:'11px 14px', borderBottom:i<recent.length-1?'1px solid #F3F3F1':'none' }}>
+                <div
+                  key={c.id}
+                  role="button" tabIndex={0}
+                  onClick={() => onSelectCandidate?.(c.id)}
+                  onKeyDown={e => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); onSelectCandidate?.(c.id) } }}
+                  onMouseEnter={e => { e.currentTarget.style.background='#F7F7F5' }}
+                  onMouseLeave={e => { e.currentTarget.style.background='' }}
+                  style={{ display:'flex', alignItems:'center', gap:11, padding:'11px 14px', borderBottom:i<recent.length-1?'1px solid #F3F3F1':'none', cursor:'pointer', transition:'background .15s' }}
+                >
                   <Avatar name={`${c.firstName} ${c.lastName}`} photo={c.photo} size={32} />
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontSize:13, fontWeight:600, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{c.firstName} {c.lastName}</div>
