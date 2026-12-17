@@ -30,8 +30,8 @@ export default function Dashboard({ jobs, candidates, interviews, onNavigate, on
   const upcoming = interviews.filter(i=>getIvStatus(i)==='planned').slice(0,4)
 
   const stats = [
-    { label:td.openJobs,    value:openJobs,          sub:td.ofTotal.replace('{n}',jobs.length),        icon:'briefcase' },
-    { label:td.candidates,  value:candidates.length, sub:td.activeProcess,                              icon:'users'     },
+    { label:td.openJobs,    value:openJobs,          sub:td.ofTotal.replace('{n}',jobs.length),        icon:'briefcase', to:'jobs' },
+    { label:td.candidates,  value:candidates.length, sub:td.activeProcess,                              icon:'users',     to:'candidates' },
     { label:td.interviews,  value:doneIv,            sub:td.ofTotalScheduled.replace('{n}',interviews.length), icon:'calendar'  },
     { label:td.selected,    value:selected,          sub:td.candidates_plural,                          icon:'check', color:'#10B981' },
   ]
@@ -48,7 +48,17 @@ export default function Dashboard({ jobs, candidates, interviews, onNavigate, on
       {/* Stats */}
       <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12, marginBottom:28 }}>
         {stats.map(s => (
-          <div key={s.label} style={{ background:'#fff', border:'1px solid #EBEBEA', borderRadius:12, padding:'18px 20px', boxShadow:'0 1px 3px rgba(0,0,0,.04)' }}>
+          <div
+            key={s.label}
+            {...(s.to ? {
+              role:'button', tabIndex:0,
+              onClick:() => onNavigate(s.to),
+              onKeyDown:e => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); onNavigate(s.to) } },
+              onMouseEnter:e => { e.currentTarget.style.borderColor='#C9C9C6'; e.currentTarget.style.boxShadow='0 2px 8px rgba(0,0,0,.07)' },
+              onMouseLeave:e => { e.currentTarget.style.borderColor='#EBEBEA'; e.currentTarget.style.boxShadow='0 1px 3px rgba(0,0,0,.04)' },
+            } : {})}
+            style={{ background:'#fff', border:'1px solid #EBEBEA', borderRadius:12, padding:'18px 20px', boxShadow:'0 1px 3px rgba(0,0,0,.04)', cursor:s.to?'pointer':'default', transition:'border-color .15s, box-shadow .15s' }}
+          >
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12 }}>
               <span style={{ fontSize:12, fontWeight:600, color:'#999', textTransform:'uppercase', letterSpacing:'.05em' }}>{s.label}</span>
               <div style={{ width:32, height:32, borderRadius:8, background:'#F7F7F5', display:'flex', alignItems:'center', justifyContent:'center' }}>
