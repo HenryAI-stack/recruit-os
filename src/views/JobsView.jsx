@@ -85,9 +85,16 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
   async function handleSave() {
     if (!form.title.trim()) return
     setSaving(true)
-    const links = linkLabel && linkUrl ? [{ label:linkLabel, url:linkUrl }] : []
+    // A URL alone is enough: the label falls back to the host name. Clearing the
+    // URL removes the first link; any further links stay untouched.
+    const rawUrl = linkUrl.trim()
+    const url = rawUrl && !/^[a-z][a-z0-9+.-]*:/i.test(rawUrl) ? `https://${rawUrl}` : rawUrl
+    let host = ''
+    try { host = new URL(url).hostname.replace(/^www\./, '') } catch { host = url }
+    const first = url ? [{ label: linkLabel.trim() || host, url }] : []
+    const links = [...first, ...((editMode ? form.links : []) || []).slice(1)]
     const next = selected && editMode
-      ? jobs.map(j => j.id===selected ? { ...j, ...form, links: links.length ? links : j.links } : j)
+      ? jobs.map(j => j.id===selected ? { ...j, ...form, links } : j)
       : [...jobs, { ...form, id:crypto.randomUUID(), links, createdAt:new Date().toISOString().split('T')[0] }]
     await persistJobs(next)
     setShowForm(false); setEditMode(false); setForm(EMPTY); setLinkLabel(''); setLinkUrl(''); setSaving(false)
@@ -99,7 +106,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
 
   function startEdit() {
     setForm({ title:job.title, dept:job.dept, location:job.location, desc:job.desc, links:job.links, isOpen:job.isOpen })
-    if (job.links?.[0]) { setLinkLabel(job.links[0].label); setLinkUrl(job.links[0].url) }
+    setLinkLabel(job.links?.[0]?.label || ''); setLinkUrl(job.links?.[0]?.url || '')
     setEditMode(true); setShowForm(true)
   }
 
@@ -393,7 +400,7 @@ export default function JobsView({ jobs, candidates, interviews, persistJobs, on
           <h1 className="page-title">{tj.title}</h1>
           <p className="page-sub">{tj.subtitle.replace('{open}',jobs.filter(j=>j.isOpen).length).replace('{total}',jobs.length)}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => { setForm(EMPTY); setEditMode(false); setShowForm(true) }}>
+        <button className="btn btn-primary" onClick={() => { setForm(EMPTY); setLinkLabel(''); setLinkUrl(''); setEditMode(false); setShowForm(true) }}>
           <Icon name="plus" size={14} color="#fff" />{tj.newJob}
         </button>
       </div>
