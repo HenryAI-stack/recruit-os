@@ -243,10 +243,18 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
     const matchJob    = filterJob==='all' || c.jobId===filterJob
     return matchSearch && matchStatus && matchJob
   })
+  // Date/time of the latest conducted interview per candidate (planned and no-show don't count).
+  // scheduledAt is a local "YYYY-MM-DDTHH:mm" string, so comparing strings is chronological.
+  const lastInterviewAt = {}
+  interviews.forEach(iv => {
+    if (getIvStatus(iv)!=='done' || !iv.scheduledAt) return
+    if (iv.scheduledAt > (lastInterviewAt[iv.candidateId]||'')) lastInterviewAt[iv.candidateId] = iv.scheduledAt
+  })
   // Column sort: first click descending, next click on the same column ascending, and so on.
   // Empty values always go to the end. Status sorts by pipeline order, not alphabetically.
   const sortValue = (c, key) => {
     if (key==='job') { const j = jobs.find(j=>j.id===c.jobId); return j ? `${j.title} ${j.location||''}`.trim() : '' }
+    if (key==='lastInterview') return lastInterviewAt[c.id]||''
     return (c[key]||'').trim()
   }
   if (sort) {
@@ -255,7 +263,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
       const va = sortValue(a, sort.key), vb = sortValue(b, sort.key)
       if (sort.key==='status') return mul * (STATUSES.indexOf(va) - STATUSES.indexOf(vb))
       if (!va || !vb) return !va && !vb ? 0 : (!va ? 1 : -1)
-      return mul * (sort.key==='appliedAt' ? va.localeCompare(vb) : va.localeCompare(vb, lang, { sensitivity:'base', numeric:true }))
+      return mul * (sort.key==='appliedAt' || sort.key==='lastInterview' ? va.localeCompare(vb) : va.localeCompare(vb, lang, { sensitivity:'base', numeric:true }))
     })
   }
   const toggleSort = key => setSort(s => s?.key===key ? { key, dir: s.dir==='desc' ? 'asc' : 'desc' } : { key, dir:'desc' })
@@ -800,9 +808,9 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
         ))}
       </div>
 
-      <div className="card" style={{ padding:0, overflow:'hidden' }}>
+      <div className="card" style={{ padding:0, overflowX:'auto', overflowY:'hidden' }}>
         <table className="table">
-          <thead><tr><th>{SortHead('firstName', tca.firstName)}<span style={{ margin:'0 8px', color:'#DDD' }}>/</span>{SortHead('lastName', tca.lastName)}</th><th>{SortHead('status', tca.status)}</th><th>{SortHead('job', tca.job)}</th><th>{SortHead('appliedAt', tca.appliedAt)}</th><th>{tca.email}</th></tr></thead>
+          <thead><tr><th>{SortHead('firstName', tca.firstName)}<span style={{ margin:'0 8px', color:'#DDD' }}>/</span>{SortHead('lastName', tca.lastName)}</th><th>{SortHead('status', tca.status)}</th><th>{SortHead('job', tca.job)}</th><th>{SortHead('appliedAt', tca.appliedAt)}</th><th>{SortHead('lastInterview', tca.lastInterview)}</th><th>{tca.email}</th></tr></thead>
           <tbody>
             {filtered.map(c => (
               <tr key={c.id} onClick={() => setSelected(c.id)}>
@@ -822,10 +830,11 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
                   )
                 })()}</td>
                 <td style={{ color:'#888' }}>{c.appliedAt||tc.noData}</td>
+                <td style={{ color:'#888', whiteSpace:'nowrap' }}>{lastInterviewAt[c.id]?.replace('T',' ').slice(0,16)||tc.noData}</td>
                 <td style={{ color:'#888' }}>{c.email}</td>
               </tr>
             ))}
-            {filtered.length===0 && <tr><td colSpan={5} style={{ textAlign:'center',padding:28,color:'#ccc' }}>{tca.noData}</td></tr>}
+            {filtered.length===0 && <tr><td colSpan={6} style={{ textAlign:'center',padding:28,color:'#ccc' }}>{tca.noData}</td></tr>}
           </tbody>
         </table>
       </div>
