@@ -7,6 +7,7 @@ import PhotoUpload  from '../components/PhotoUpload.jsx'
 import DateField    from '../components/DateField.jsx'
 import ResumeUpload from '../components/ResumeUpload.jsx'
 import PeopleOsSend from '../components/PeopleOsSend.jsx'
+import DecisionNotesModal from '../components/DecisionNotesModal.jsx'
 import { useT }     from '../lib/i18n.jsx'
 import { improveText, generateInterviewQuestions, extractCandidateInfo, CANDIDATE_FIELDS } from '../lib/ai.js'
 import { saveResume, extractText } from '../lib/resume.js'
@@ -215,6 +216,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
   const [form,           setForm]           = useState(EMPTY)
   const [saving,         setSaving]         = useState(false)
   const [showStPicker,   setShowStPicker]   = useState(false)
+  const [showDecision,   setShowDecision]   = useState(false)  // decision notes dialog
   const [showIvForm,     setShowIvForm]     = useState(false)
   const [editingIvId,    setEditingIvId]    = useState(null)
   const [notesImproving, setNotesImproving] = useState(false)
@@ -386,6 +388,10 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
   async function handleStatus(status) {
     await persistCandidates(candidates.map(c=>c.id===selected?{...c,status}:c))
     setShowStPicker(false)
+  }
+  // Own field, separate from `notes`: the CV import overwrites `notes` and AI prompts read it
+  async function handleDecisionNotes(decisionNotes) {
+    await persistCandidates(candidates.map(c=>c.id===selected?{...c,decisionNotes}:c))
   }
   async function handleSaveIv(data) {
     const isNew = !editingIvId
@@ -586,10 +592,12 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
                   {candidate.appliedAt&& <span style={{ display:'flex',alignItems:'center',gap:4 }}><Icon name="calendar"  size={12} color="#ccc" />{tca.appliedOn} {candidate.appliedAt}</span>}
                 </div>
                 {candidate.notes && <p style={{ fontSize:12,color:'#666',padding:'8px 10px',background:'#F7F7F5',borderRadius:8,lineHeight:1.65 }}>{candidate.notes}</p>}
+                {candidate.decisionNotes && <p style={{ fontSize:12,color:'#666',marginTop:8,padding:'8px 10px',background:'#F7F7F5',borderRadius:8,lineHeight:1.65,whiteSpace:'pre-wrap' }}><strong>{tca.decisionNotes}:</strong> {candidate.decisionNotes}</p>}
               </div>
               <div style={{ display:'flex', gap:7 }}>
                 <button className="btn btn-sm" onClick={startEdit}><Icon name="edit" size={13} />{tc.edit}</button>
                 <button className="btn btn-sm" onClick={() => setShowStPicker(v=>!v)}>{tca.changeStatus}</button>
+                <button className="btn btn-sm" onClick={() => setShowDecision(true)}>{tca.notes}</button>
               </div>
             </div>
             {showStPicker && (
@@ -604,6 +612,11 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
               </div>
             )}
           </div>
+        )}
+
+        {showDecision && (
+          <DecisionNotesModal name={`${candidate.firstName} ${candidate.lastName}`} initial={candidate.decisionNotes||''}
+            onSave={handleDecisionNotes} onClose={() => setShowDecision(false)} />
         )}
 
         {/* Resume upload panel */}
@@ -810,7 +823,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
 
       <div className="card" style={{ padding:0, overflowX:'auto', overflowY:'hidden' }}>
         <table className="table">
-          <thead><tr><th>{SortHead('firstName', tca.firstName)}<span style={{ margin:'0 8px', color:'#DDD' }}>/</span>{SortHead('lastName', tca.lastName)}</th><th>{SortHead('status', tca.status)}</th><th>{SortHead('job', tca.job)}</th><th>{SortHead('appliedAt', tca.appliedAt)}</th><th>{SortHead('lastInterview', tca.lastInterview)}</th><th>{tca.email}</th></tr></thead>
+          <thead><tr><th>{SortHead('firstName', tca.firstName)}<span style={{ margin:'0 8px', color:'#DDD' }}>/</span>{SortHead('lastName', tca.lastName)}</th><th>{SortHead('status', tca.status)}</th><th>{SortHead('job', tca.job)}</th><th>{SortHead('appliedAt', tca.appliedAt)}</th><th>{SortHead('lastInterview', tca.lastInterview)}</th><th>{tca.notes}</th><th>{tca.email}</th></tr></thead>
           <tbody>
             {filtered.map(c => (
               <tr key={c.id} onClick={() => setSelected(c.id)}>
@@ -831,10 +844,15 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
                 })()}</td>
                 <td style={{ color:'#888' }}>{c.appliedAt||tc.noData}</td>
                 <td style={{ color:'#888', whiteSpace:'nowrap' }}>{lastInterviewAt[c.id]?.replace('T',' ').slice(0,16)||tc.noData}</td>
+                <td style={{ color:'#888', minWidth:180, maxWidth:280 }} title={c.decisionNotes||undefined}>
+                  {c.decisionNotes
+                    ? <div style={{ display:'-webkit-box', WebkitLineClamp:2, WebkitBoxOrient:'vertical', overflow:'hidden', overflowWrap:'anywhere', lineHeight:1.45 }}>{c.decisionNotes}</div>
+                    : tc.noData}
+                </td>
                 <td style={{ color:'#888' }}>{c.email}</td>
               </tr>
             ))}
-            {filtered.length===0 && <tr><td colSpan={6} style={{ textAlign:'center',padding:28,color:'#ccc' }}>{tca.noData}</td></tr>}
+            {filtered.length===0 && <tr><td colSpan={7} style={{ textAlign:'center',padding:28,color:'#ccc' }}>{tca.noData}</td></tr>}
           </tbody>
         </table>
       </div>

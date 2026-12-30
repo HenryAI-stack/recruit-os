@@ -162,6 +162,9 @@ const T = {
       noNotes:     '',
       noData:      'Keine Bewerber in dieser Kategorie',
       placeholderNotes: 'Erste Eindrücke...',
+      decisionNotes:            'Notizen zur Entscheidung',
+      decisionNotesPlaceholder: 'Warum wurde so entschieden? Kommentare zum Bewerber…',
+      decisionNotesError:       'Speichern fehlgeschlagen',
     },
     interviews: {
       title:       'Gespräche',
@@ -521,6 +524,9 @@ const T = {
       since:       'Added',
       noData:      'No candidates in this category',
       placeholderNotes: 'First impressions...',
+      decisionNotes:            'Decision Notes',
+      decisionNotesPlaceholder: 'Why was this decided? Comments about the candidate…',
+      decisionNotesError:       'Save failed',
     },
     interviews: {
       title:       'Interviews',
