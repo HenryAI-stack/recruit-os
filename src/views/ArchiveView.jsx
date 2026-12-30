@@ -99,6 +99,7 @@ export default function ArchiveView({ archives, onRestore }) {
                         {c.appliedAt && <span><Icon name="calendar" size={11} color="#ccc" style={{ marginRight:3 }} />{t.candidates.appliedOn} {c.appliedAt}</span>}
                       </div>
                       {c.notes && <p style={{ fontSize:12,color:'#555',marginTop:6,padding:'6px 9px',background:'#F7F7F5',borderRadius:7,lineHeight:1.5 }}>{c.notes}</p>}
+                      {c.decisionNotes && <p style={{ fontSize:12,color:'#555',marginTop:6,padding:'6px 9px',background:'#F7F7F5',borderRadius:7,lineHeight:1.5,whiteSpace:'pre-wrap' }}><strong>{t.candidates.decisionNotes}:</strong> {c.decisionNotes}</p>}
                     </div>
                   </div>
                   {civs.length>0 && (
