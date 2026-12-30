@@ -245,7 +245,8 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
     const matchJob    = filterJob==='all' || c.jobId===filterJob
     return matchSearch && matchStatus && matchJob
   })
-  // Date/time of the latest conducted interview per candidate (planned and no-show don't count).
+  // Latest conducted interview per candidate (planned and no-show don't count). The list shows
+  // only the date; the time still decides the sort order within a day.
   // scheduledAt is a local "YYYY-MM-DDTHH:mm" string, so comparing strings is chronological.
   const lastInterviewAt = {}
   interviews.forEach(iv => {
@@ -843,7 +844,7 @@ export default function CandidatesView({ jobs, candidates, interviews, persistCa
                   )
                 })()}</td>
                 <td style={{ color:'#888' }}>{c.appliedAt||tc.noData}</td>
-                <td style={{ color:'#888', whiteSpace:'nowrap' }}>{lastInterviewAt[c.id]?.replace('T',' ').slice(0,16)||tc.noData}</td>
+                <td style={{ color:'#888', whiteSpace:'nowrap' }}>{lastInterviewAt[c.id]?.slice(0,10)||tc.noData}</td>
                 <td style={{ color:'#888', minWidth:180, maxWidth:280 }} title={c.decisionNotes||undefined}>
                   {c.decisionNotes
                     ? <div style={{ display:'-webkit-box', WebkitLineClamp:2, WebkitBoxOrient:'vertical', overflow:'hidden', overflowWrap:'anywhere', lineHeight:1.45 }}>{c.decisionNotes}</div>
