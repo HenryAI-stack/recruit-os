@@ -30,7 +30,7 @@ const L = {
     colName: 'Name', colStatus: 'Status', colApplied: 'Beworben am', colInterviews: 'Gespräche', colRating: 'Ø Bewertung', colCv: 'Lebenslauf',
     candidates: 'Bewerber', status: 'Status', applied: 'Beworben am', email: 'E-Mail', phone: 'Telefon', mobile: 'Mobil',
     address: 'Adresse', birthday: 'Geburtsdatum', cv: 'Lebenslauf (Datei)', noCv: 'kein Lebenslauf hinterlegt', avg: 'Ø Bewertung',
-    notes: 'Notizen', interviews: n => `Gespräche (${n})`, noInterviews: 'Noch keine Gespräche.',
+    notes: 'Notizen', decisionNotes: 'Notizen zur Entscheidung', interviews: n => `Gespräche (${n})`, noInterviews: 'Noch keine Gespräche.',
     interviewer: 'Interviewer', ivStatus: 'Status', rating: 'Bewertung', feedback: 'Feedback',
     ivStatuses: { planned: 'geplant', done: 'durchgeführt', noshow: 'nicht erschienen' },
     noDate: 'ohne Datum', none: 'keine', yes: 'ja',
@@ -47,7 +47,7 @@ const L = {
     colName: 'Name', colStatus: 'Status', colApplied: 'Applied', colInterviews: 'Interviews', colRating: 'Avg. rating', colCv: 'CV',
     candidates: 'Candidates', status: 'Status', applied: 'Applied', email: 'Email', phone: 'Phone', mobile: 'Mobile',
     address: 'Address', birthday: 'Birthday', cv: 'CV (file)', noCv: 'no CV on file', avg: 'Avg. rating',
-    notes: 'Notes', interviews: n => `Interviews (${n})`, noInterviews: 'No interviews yet.',
+    notes: 'Notes', decisionNotes: 'Decision notes', interviews: n => `Interviews (${n})`, noInterviews: 'No interviews yet.',
     interviewer: 'Interviewer', ivStatus: 'Status', rating: 'Rating', feedback: 'Feedback',
     ivStatuses: { planned: 'planned', done: 'completed', noshow: 'no-show' },
     noDate: 'no date', none: 'none', yes: 'yes',
@@ -146,6 +146,7 @@ export async function buildJobDocx(model) {
     label(l.avg, stars(avg))
     label(l.cv, c.hasResume ? `CV/${cvFileName(c)}` : l.noCv)
     if (c.notes) textBlock(c.notes, l.notes)
+    if (c.decisionNotes) textBlock(c.decisionNotes, l.decisionNotes)
     p([new TextRun({ text: l.interviews(ivs.length), bold: true }), ...(ivs.length ? [] : [new TextRun(` ${l.noInterviews}`)])])
     for (const iv of ivs) {
       h(`${fmtDate(iv.scheduledAt, model.lang) || l.noDate} – ${ty[iv.type] || iv.type || ''}`, HeadingLevel.HEADING_3)
